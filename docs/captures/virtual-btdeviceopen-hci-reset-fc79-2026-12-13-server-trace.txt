@@ -1,0 +1,110 @@
+Virtual Bluetooth Device Studio 0.8.1
+Configured accessories are exported behind virtual USB Bluetooth radio 1-1.
+Supported profiles: A2DP/HFP audio, keyboard, mouse, keyboard+mouse and gamepad HID.
+Output directory: <local-path-omitted>
+
+2026/12/13 21:40:53.273613 WARNING: local Intel descriptor-only test enabled with project VID/PID CAFE:4011; never ship this test profile
+2026/12/13 21:40:53.273774 Intel reference profile: exact captured USB descriptors; generic HCI replies remain active
+2026/12/13 21:40:53.273904 Core Audio HFP bridge unavailable; build tools/Build-SCO-Audio-Bridge.sh or pass --sco-audio-helper
+2026/12/13 21:40:53.274038 USB/IP 1.1.1 listening on 127.0.0.1:43393
+2026/12/13 21:40:53.274056 Exportable devices: 1-1 and 1-2
+2026/12/13 21:40:53.274067 Attach 1-1 and pair the enabled virtual accessories in Windows Bluetooth Settings.
+2026/12/13 21:40:53.694690 1-1 imported by 127.0.0.1:59529
+2026/12/13 21:40:53.694884 USB SUBMIT seq=1 endpoint=0x80 ep=0 dir=1 len=18 packets=0 flags=0x00000000
+2026/12/13 21:40:53.694938 USB CONTROL seq=1 dir=1 setup=80 06 00 01 00 00 12 00 payload=
+2026/12/13 21:40:53.694979 USB CONTROL DONE seq=1 bmRequestType=0x80 bRequest=0x06 value=0x0100 index=0x0000 status=0 actual=18 requested=18 config=0 alt0=0 alt1=0 bulkSerialized=false data=12 01 01 02 E0 01 01 40 FE CA 11 40 00 00 00 01 00 01
+2026/12/13 21:40:53.695004 USB RET_SUBMIT seq=1 endpoint=0x80 ep=0 dir=1 status=0 actual=18 requested=18 packets=0 data=12 01 01 02 E0 01 01 40 FE CA 11 40 00 00 00 01 00 01
+2026/12/13 21:40:53.695147 USB SUBMIT seq=2 endpoint=0x80 ep=0 dir=1 len=9 packets=0 flags=0x00000000
+2026/12/13 21:40:53.695166 USB CONTROL seq=2 dir=1 setup=80 06 00 02 00 00 09 00 payload=
+2026/12/13 21:40:53.695185 USB CONTROL DONE seq=2 bmRequestType=0x80 bRequest=0x06 value=0x0200 index=0x0000 status=0 actual=9 requested=9 config=0 alt0=0 alt1=0 bulkSerialized=false data=09 02 C8 00 02 01 00 E0 32
+2026/12/13 21:40:53.695198 USB RET_SUBMIT seq=2 endpoint=0x80 ep=0 dir=1 status=0 actual=9 requested=9 packets=0 data=09 02 C8 00 02 01 00 E0 32
+2026/12/13 21:40:53.695292 USB SUBMIT seq=3 endpoint=0x80 ep=0 dir=1 len=200 packets=0 flags=0x00000000
+2026/12/13 21:40:53.695310 USB CONTROL seq=3 dir=1 setup=80 06 00 02 00 00 C8 00 payload=
+2026/12/13 21:40:53.695322 USB CONTROL DONE seq=3 bmRequestType=0x80 bRequest=0x06 value=0x0200 index=0x0000 status=0 actual=200 requested=200 config=0 alt0=0 alt1=0 bulkSerialized=false data=09 02 C8 00 02 01 00 E0 32 09 04 00 00 03 E0 01 01 00 07 05 81 03 40 00 01 07 05 02 02 40 00 01 07 05 82 02 40 00 01 09 04 01 00 02 E0 01 01 00 07 05 03 01 00 00 01 07 05 83 01 00 00 01 09 04 01 01 02 E0 01 01 00 07 05 03 01 09 00 01 07 05 83 01 09 00 01 09 04 01 02 02 E0 01 01 00 07 05 03 01 11 00 01 07 05 83 01 11 00 01 09 04 01 03 02 E0 01 01 00 07 05 03 01 19 00 01 07 05 83 01 19 00 01 09 04 01 04 02 E0 01 01 00 07 05 03 01 21 00 01 07 05 83 01 21 00 01 09 04 01 05 02 E0 01 01 00 07 05 03 01 31 00 01 07 05 83 01 31 00 01 09 04 01 06 02 E0 01 01 00 07 05 03 01 3F 00 01 07 05 83 01 3F 00 01
+2026/12/13 21:40:53.695344 USB RET_SUBMIT seq=3 endpoint=0x80 ep=0 dir=1 status=0 actual=200 requested=200 packets=0 data=09 02 C8 00 02 01 00 E0 32 09 04 00 00 03 E0 01 01 00 07 05 81 03 40 00 01 07 05 02 02 40 00 01 07 05 82 02 40 00 01 09 04 01 00 02 E0 01 01 00 07 05 03 01 00 00 01 07 05 83 01 00 00 01 09 04 01 01 02 E0 01 01 00 07 05 03 01 09 00 01 07 05 83 01 09 00 01 09 04 01 02 02 E0 01 01 00 07 05 03 01 11 00 01 07 05 83 01 11 00 01 09 04 01 03 02 E0 01 01 00 07 05 03 01 19 00 01 07 05 83 01 19 00 01 09 04 01 04 02 E0 01 01 00 07 05 03 01 21 00 01 07 05 83 01 21 00 01 09 04 01 05 02 E0 01 01 00 07 05 03 01 31 00 01 07 05 83 01 31 00 01 09 04 01 06 02 E0 01 01 00 07 05 03 01 3F 00 01 07 05 83 01 3F 00 01
+2026/12/13 21:40:53.731430 USB SUBMIT seq=4 endpoint=0x80 ep=0 dir=1 len=8 packets=0 flags=0x00000000
+2026/12/13 21:40:53.731462 USB CONTROL seq=4 dir=1 setup=80 06 00 01 00 00 08 00 payload=
+2026/12/13 21:40:53.731501 USB CONTROL DONE seq=4 bmRequestType=0x80 bRequest=0x06 value=0x0100 index=0x0000 status=0 actual=8 requested=8 config=0 alt0=0 alt1=0 bulkSerialized=false data=12 01 01 02 E0 01 01 40
+2026/12/13 21:40:53.731517 USB RET_SUBMIT seq=4 endpoint=0x80 ep=0 dir=1 status=0 actual=8 requested=8 packets=0 data=12 01 01 02 E0 01 01 40
+2026/12/13 21:40:53.739575 USB SUBMIT seq=5 endpoint=0x80 ep=0 dir=1 len=18 packets=0 flags=0x00000000
+2026/12/13 21:40:53.739601 USB CONTROL seq=5 dir=1 setup=80 06 00 01 00 00 12 00 payload=
+2026/12/13 21:40:53.739619 USB CONTROL DONE seq=5 bmRequestType=0x80 bRequest=0x06 value=0x0100 index=0x0000 status=0 actual=18 requested=18 config=0 alt0=0 alt1=0 bulkSerialized=false data=12 01 01 02 E0 01 01 40 FE CA 11 40 00 00 00 01 00 01
+2026/12/13 21:40:53.739632 USB RET_SUBMIT seq=5 endpoint=0x80 ep=0 dir=1 status=0 actual=18 requested=18 packets=0 data=12 01 01 02 E0 01 01 40 FE CA 11 40 00 00 00 01 00 01
+2026/12/13 21:40:53.740742 USB SUBMIT seq=6 endpoint=0x80 ep=0 dir=1 len=2 packets=0 flags=0x00000000
+2026/12/13 21:40:53.740769 USB CONTROL seq=6 dir=1 setup=80 06 01 03 09 04 02 00 payload=
+2026/12/13 21:40:53.740792 USB CONTROL DONE seq=6 bmRequestType=0x80 bRequest=0x06 value=0x0301 index=0x0409 status=0 actual=2 requested=2 config=0 alt0=0 alt1=0 bulkSerialized=false data=3C 03
+2026/12/13 21:40:53.740812 USB RET_SUBMIT seq=6 endpoint=0x80 ep=0 dir=1 status=0 actual=2 requested=2 packets=0 data=3C 03
+2026/12/13 21:40:53.742225 USB SUBMIT seq=7 endpoint=0x80 ep=0 dir=1 len=60 packets=0 flags=0x00000000
+2026/12/13 21:40:53.742251 USB CONTROL seq=7 dir=1 setup=80 06 01 03 09 04 3C 00 payload=
+2026/12/13 21:40:53.742270 USB CONTROL DONE seq=7 bmRequestType=0x80 bRequest=0x06 value=0x0301 index=0x0409 status=0 actual=60 requested=60 config=0 alt0=0 alt1=0 bulkSerialized=false data=3C 03 42 00 6C 00 75 00 65 00 74 00 6F 00 6F 00 74 00 68 00 20 00 55 00 53 00 42 00 20 00 48 00 6F 00 73 00 74 00 20 00 43 00 6F 00 6E 00 74 00 72 00 6F 00 6C 00 6C 00 65 00 72 00
+2026/12/13 21:40:53.742283 USB RET_SUBMIT seq=7 endpoint=0x80 ep=0 dir=1 status=0 actual=60 requested=60 packets=0 data=3C 03 42 00 6C 00 75 00 65 00 74 00 6F 00 6F 00 74 00 68 00 20 00 55 00 53 00 42 00 20 00 48 00 6F 00 73 00 74 00 20 00 43 00 6F 00 6E 00 74 00 72 00 6F 00 6C 00 6C 00 65 00 72 00
+2026/12/13 21:40:53.743483 USB SUBMIT seq=8 endpoint=0x80 ep=0 dir=1 len=9 packets=0 flags=0x00000000
+2026/12/13 21:40:53.743513 USB CONTROL seq=8 dir=1 setup=80 06 00 02 00 00 09 00 payload=
+2026/12/13 21:40:53.743537 USB CONTROL DONE seq=8 bmRequestType=0x80 bRequest=0x06 value=0x0200 index=0x0000 status=0 actual=9 requested=9 config=0 alt0=0 alt1=0 bulkSerialized=false data=09 02 C8 00 02 01 00 E0 32
+2026/12/13 21:40:53.743576 USB RET_SUBMIT seq=8 endpoint=0x80 ep=0 dir=1 status=0 actual=9 requested=9 packets=0 data=09 02 C8 00 02 01 00 E0 32
+2026/12/13 21:40:53.744856 USB SUBMIT seq=9 endpoint=0x80 ep=0 dir=1 len=200 packets=0 flags=0x00000000
+2026/12/13 21:40:53.744877 USB CONTROL seq=9 dir=1 setup=80 06 00 02 00 00 C8 00 payload=
+2026/12/13 21:40:53.744890 USB CONTROL DONE seq=9 bmRequestType=0x80 bRequest=0x06 value=0x0200 index=0x0000 status=0 actual=200 requested=200 config=0 alt0=0 alt1=0 bulkSerialized=false data=09 02 C8 00 02 01 00 E0 32 09 04 00 00 03 E0 01 01 00 07 05 81 03 40 00 01 07 05 02 02 40 00 01 07 05 82 02 40 00 01 09 04 01 00 02 E0 01 01 00 07 05 03 01 00 00 01 07 05 83 01 00 00 01 09 04 01 01 02 E0 01 01 00 07 05 03 01 09 00 01 07 05 83 01 09 00 01 09 04 01 02 02 E0 01 01 00 07 05 03 01 11 00 01 07 05 83 01 11 00 01 09 04 01 03 02 E0 01 01 00 07 05 03 01 19 00 01 07 05 83 01 19 00 01 09 04 01 04 02 E0 01 01 00 07 05 03 01 21 00 01 07 05 83 01 21 00 01 09 04 01 05 02 E0 01 01 00 07 05 03 01 31 00 01 07 05 83 01 31 00 01 09 04 01 06 02 E0 01 01 00 07 05 03 01 3F 00 01 07 05 83 01 3F 00 01
+2026/12/13 21:40:53.744903 USB RET_SUBMIT seq=9 endpoint=0x80 ep=0 dir=1 status=0 actual=200 requested=200 packets=0 data=09 02 C8 00 02 01 00 E0 32 09 04 00 00 03 E0 01 01 00 07 05 81 03 40 00 01 07 05 02 02 40 00 01 07 05 82 02 40 00 01 09 04 01 00 02 E0 01 01 00 07 05 03 01 00 00 01 07 05 83 01 00 00 01 09 04 01 01 02 E0 01 01 00 07 05 03 01 09 00 01 07 05 83 01 09 00 01 09 04 01 02 02 E0 01 01 00 07 05 03 01 11 00 01 07 05 83 01 11 00 01 09 04 01 03 02 E0 01 01 00 07 05 03 01 19 00 01 07 05 83 01 19 00 01 09 04 01 04 02 E0 01 01 00 07 05 03 01 21 00 01 07 05 83 01 21 00 01 09 04 01 05 02 E0 01 01 00 07 05 03 01 31 00 01 07 05 83 01 31 00 01 09 04 01 06 02 E0 01 01 00 07 05 03 01 3F 00 01 07 05 83 01 3F 00 01
+2026/12/13 21:40:53.746094 USB SUBMIT seq=10 endpoint=0x80 ep=0 dir=1 len=5 packets=0 flags=0x00000000
+2026/12/13 21:40:53.746119 USB CONTROL seq=10 dir=1 setup=80 06 00 0F 00 00 05 00 payload=
+2026/12/13 21:40:53.746135 USB CONTROL DONE seq=10 bmRequestType=0x80 bRequest=0x06 value=0x0f00 index=0x0000 status=0 actual=5 requested=5 config=0 alt0=0 alt1=0 bulkSerialized=false data=05 0F 0C 00 01
+2026/12/13 21:40:53.746147 USB RET_SUBMIT seq=10 endpoint=0x80 ep=0 dir=1 status=0 actual=5 requested=5 packets=0 data=05 0F 0C 00 01
+2026/12/13 21:40:53.747255 USB SUBMIT seq=11 endpoint=0x80 ep=0 dir=1 len=12 packets=0 flags=0x00000000
+2026/12/13 21:40:53.747279 USB CONTROL seq=11 dir=1 setup=80 06 00 0F 00 00 0C 00 payload=
+2026/12/13 21:40:53.747294 USB CONTROL DONE seq=11 bmRequestType=0x80 bRequest=0x06 value=0x0f00 index=0x0000 status=0 actual=12 requested=12 config=0 alt0=0 alt1=0 bulkSerialized=false data=05 0F 0C 00 01 07 10 02 0E 04 00 00
+2026/12/13 21:40:53.747309 USB RET_SUBMIT seq=11 endpoint=0x80 ep=0 dir=1 status=0 actual=12 requested=12 packets=0 data=05 0F 0C 00 01 07 10 02 0E 04 00 00
+2026/12/13 21:40:57.722336 USB SUBMIT seq=12 endpoint=0x00 ep=0 dir=0 len=0 packets=0 flags=0x00000000
+2026/12/13 21:40:57.722378 USB CONTROL seq=12 dir=0 setup=00 09 01 00 00 00 00 00 payload=
+2026/12/13 21:40:57.722396 USB SET_CONFIGURATION seq=12 old=0 requested=1
+2026/12/13 21:40:57.722436 USB CONTROL DONE seq=12 bmRequestType=0x00 bRequest=0x09 value=0x0001 index=0x0000 status=0 actual=0 requested=0 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:40:57.722453 USB RET_SUBMIT seq=12 endpoint=0x00 ep=0 dir=0 status=0 actual=0 requested=0 packets=0 data=
+2026/12/13 21:40:57.726097 USB SUBMIT seq=13 endpoint=0x00 ep=0 dir=0 len=0 packets=0 flags=0x00000000
+2026/12/13 21:40:57.726119 USB CONTROL seq=13 dir=0 setup=00 03 01 00 00 00 00 00 payload=
+2026/12/13 21:40:57.726138 USB CONTROL DONE seq=13 bmRequestType=0x00 bRequest=0x03 value=0x0001 index=0x0000 status=0 actual=0 requested=0 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:40:57.726152 USB RET_SUBMIT seq=13 endpoint=0x00 ep=0 dir=0 status=0 actual=0 requested=0 packets=0 data=
+2026/12/13 21:41:00.879610 USB SUBMIT seq=14 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:00.880426 USB SUBMIT seq=15 endpoint=0x82 ep=2 dir=1 len=2048 packets=0 flags=0x00000000
+2026/12/13 21:41:00.881171 USB SUBMIT seq=16 endpoint=0x00 ep=0 dir=0 len=3 packets=0 flags=0x00000000
+2026/12/13 21:41:00.881202 USB CONTROL seq=16 dir=0 setup=21 00 00 00 00 00 03 00 payload=03 0C 00
+2026/12/13 21:41:00.881228 HCI COMMAND RX seq=16 length=3 packet=03 0C 00
+2026/12/13 21:41:00.881254 HCI COMMAND RX opcode=0x0C03 len=0 packet=03 0C 00
+2026/12/13 21:41:00.881324 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 03 0C 00
+2026/12/13 21:41:00.881357 USB CONTROL DONE seq=16 bmRequestType=0x21 bRequest=0x00 value=0x0000 index=0x0000 status=0 actual=0 requested=3 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:41:00.881380 USB RET_SUBMIT seq=16 endpoint=0x00 ep=0 dir=0 status=0 actual=3 requested=3 packets=0 data=
+2026/12/13 21:41:00.881416 USB RET_SUBMIT seq=14 endpoint=0x81 ep=1 dir=1 status=0 actual=6 requested=320 packets=0 data=0E 04 01 03 0C 00
+2026/12/13 21:41:00.882379 USB SUBMIT seq=17 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:00.882996 USB SUBMIT seq=18 endpoint=0x00 ep=0 dir=0 len=3 packets=0 flags=0x00000000
+2026/12/13 21:41:00.883035 USB CONTROL seq=18 dir=0 setup=21 00 00 00 00 00 03 00 payload=79 FC 00
+2026/12/13 21:41:00.883112 HCI COMMAND RX seq=18 length=3 packet=79 FC 00
+2026/12/13 21:41:00.883148 HCI COMMAND RX opcode=0xFC79 len=0 packet=79 FC 00
+2026/12/13 21:41:00.883181 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 79 FC 01
+2026/12/13 21:41:00.883238 USB CONTROL DONE seq=18 bmRequestType=0x21 bRequest=0x00 value=0x0000 index=0x0000 status=0 actual=0 requested=3 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:41:00.883310 USB RET_SUBMIT seq=18 endpoint=0x00 ep=0 dir=0 status=0 actual=3 requested=3 packets=0 data=
+2026/12/13 21:41:00.883211 USB RET_SUBMIT seq=17 endpoint=0x81 ep=1 dir=1 status=0 actual=6 requested=320 packets=0 data=0E 04 01 79 FC 01
+2026/12/13 21:41:00.884680 USB SUBMIT seq=19 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:01.099996 USB RET_SUBMIT seq=19 endpoint=0x81 ep=1 dir=1 status=-104 actual=0 requested=320 packets=0 data=
+2026/12/13 21:41:01.101785 USB RET_SUBMIT seq=15 endpoint=0x82 ep=2 dir=1 status=-104 actual=0 requested=2048 packets=0 data=
+2026/12/13 21:41:11.410187 USB SUBMIT seq=22 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:11.411214 USB SUBMIT seq=23 endpoint=0x82 ep=2 dir=1 len=2048 packets=0 flags=0x00000000
+2026/12/13 21:41:11.411813 USB SUBMIT seq=24 endpoint=0x00 ep=0 dir=0 len=3 packets=0 flags=0x00000000
+2026/12/13 21:41:11.411856 USB CONTROL seq=24 dir=0 setup=21 00 00 00 00 00 03 00 payload=03 0C 00
+2026/12/13 21:41:11.411877 HCI COMMAND RX seq=24 length=3 packet=03 0C 00
+2026/12/13 21:41:11.411898 HCI COMMAND RX opcode=0x0C03 len=0 packet=03 0C 00
+2026/12/13 21:41:11.411937 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 03 0C 00
+2026/12/13 21:41:11.411956 USB CONTROL DONE seq=24 bmRequestType=0x21 bRequest=0x00 value=0x0000 index=0x0000 status=0 actual=0 requested=3 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:41:11.411988 USB RET_SUBMIT seq=24 endpoint=0x00 ep=0 dir=0 status=0 actual=3 requested=3 packets=0 data=
+2026/12/13 21:41:11.411987 USB RET_SUBMIT seq=22 endpoint=0x81 ep=1 dir=1 status=0 actual=6 requested=320 packets=0 data=0E 04 01 03 0C 00
+2026/12/13 21:41:11.412969 USB SUBMIT seq=25 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:11.413889 USB SUBMIT seq=26 endpoint=0x00 ep=0 dir=0 len=3 packets=0 flags=0x00000000
+2026/12/13 21:41:11.413920 USB CONTROL seq=26 dir=0 setup=21 00 00 00 00 00 03 00 payload=79 FC 00
+2026/12/13 21:41:11.413940 HCI COMMAND RX seq=26 length=3 packet=79 FC 00
+2026/12/13 21:41:11.413960 HCI COMMAND RX opcode=0xFC79 len=0 packet=79 FC 00
+2026/12/13 21:41:11.413987 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 79 FC 01
+2026/12/13 21:41:11.414006 USB CONTROL DONE seq=26 bmRequestType=0x21 bRequest=0x00 value=0x0000 index=0x0000 status=0 actual=0 requested=3 config=1 alt0=0 alt1=0 bulkSerialized=false data=
+2026/12/13 21:41:11.414029 USB RET_SUBMIT seq=25 endpoint=0x81 ep=1 dir=1 status=0 actual=6 requested=320 packets=0 data=0E 04 01 79 FC 01
+2026/12/13 21:41:11.414039 USB RET_SUBMIT seq=26 endpoint=0x00 ep=0 dir=0 status=0 actual=3 requested=3 packets=0 data=
+2026/12/13 21:41:11.414995 USB SUBMIT seq=27 endpoint=0x81 ep=1 dir=1 len=320 packets=0 flags=0x00000000
+2026/12/13 21:41:11.635543 USB RET_SUBMIT seq=27 endpoint=0x81 ep=1 dir=1 status=-104 actual=0 requested=320 packets=0 data=
+2026/12/13 21:41:11.637060 USB RET_SUBMIT seq=23 endpoint=0x82 ep=2 dir=1 status=-104 actual=0 requested=2048 packets=0 data=
+2026/12/13 21:41:18.788508 1-1 detached
