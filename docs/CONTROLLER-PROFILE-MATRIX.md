@@ -17,11 +17,10 @@ not evidence that spoofed IDs represent real hardware.
 | Order | Profile | What it isolates |
 | --- | --- | --- |
 | 1 | `CAFE:4011`, Intel-reference descriptors, internal product name, Intel HCI replies | Best-known generic attach path/control |
-| 2 | Same generic identity and descriptors, neutral product name; explicitly configured | Product-string classification after configuration |
-| 3 | Same generic identity, internal name, generic HCI replies; explicitly configured | HCI response profile effect after configuration |
-| 4 | `0A5C:21E8` Broadcom reference; explicitly configured | Known BCM20702-family identity and descriptor fixture |
-| 5 | `0B05:17CB` ASUS BT-400 identity; explicitly configured | Alternate published Broadcom-family VID/PID |
-| 6 | `0A12:0001` CSR-style identity; explicitly configured | Generic CSR-style transport comparison |
+| 2–4 | `0A5C:21E8`, `0B05:17CB`, `0A12:0001`, each using the exact same descriptors/product name/HCI replies as case 1 | Identity-only A/B; separates ID matching from USB topology and HCI profile |
+| 5 | Same generic identity and descriptors, neutral product name; explicitly configured | Product-string classification after configuration |
+| 6 | Same generic identity, internal name, generic HCI replies; explicitly configured | HCI response profile effect after configuration |
+| 7–9 | Actual Broadcom reference, ASUS/Broadcom ID-only, and CSR descriptor fixtures; explicitly configured | Separate descriptor-plus-ID probes; not exact chip firmware emulation |
 
 The Broadcom/CSR cases reuse emulator logic and are **not exact chipset or
 firmware emulations**. Apple-community Broadcom support packages commonly add
@@ -62,6 +61,9 @@ cases; stop the matrix and restore the built-in controller before continuing.
 Close any browser page using Web Bluetooth before capture-first tests. Reports
 can identify Chrome or ChatGPT holding the virtual USB user client; that
 exclusive open prevents attribution to `bluetoothd` and invalidates the case.
+The identity-only A/B cases retain the control's descriptor layout and HCI
+implementation so a failed scan can be attributed to identity matching more
+cleanly than in the older chipset-shaped cases.
 
 This matrix is sequential because macOS selects a system Bluetooth host
 controller; simultaneous virtual candidates would confound attribution rather

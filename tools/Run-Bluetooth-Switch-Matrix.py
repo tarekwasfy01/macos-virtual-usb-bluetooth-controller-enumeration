@@ -375,6 +375,16 @@ def cases():
             profile, "full", "developer", "capture-first", "automatic", 5, False,
         )
 
+    # Identity-only A/B against the best-known generic attach path. Keep the
+    # captured Intel USB topology, internal product string, Intel HCI replies,
+    # speed and capture order fixed; only change VID/PID. These are identity
+    # probes, not claims that the emulator reproduces the named chip firmware.
+    for suffix in ("broadcom-0a5c-21e8", "asus-0b05-17cb", "csr-0a12-0001"):
+        profile = f"intel-reference-generic-identity-{suffix}"
+        yield f"identity-{suffix}-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s", (
+            profile, "full", "developer", "capture-first", "automatic", 5, False,
+        )
+
     # Native USB HCI class/IAD descriptor fixture with known Broadcom USB
     # identities. The emulated firmware remains a shared BCM20702 test profile;
     # these rows do not claim exact per-device firmware emulation.
@@ -2495,6 +2505,9 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         (0x0B05, 0x17CB) if profile == "broadcom-asus-bt400" else
         (0x0A5C, 0x6417) if profile == "broadcom-module-6417" else
         (0x0A5C, 0x217D) if profile == "broadcom-bcm2070-217d" else
+        (0x0A5C, 0x21E8) if profile == "intel-reference-generic-identity-broadcom-0a5c-21e8" else
+        (0x0B05, 0x17CB) if profile == "intel-reference-generic-identity-asus-0b05-17cb" else
+        (0x0A12, 0x0001) if profile == "intel-reference-generic-identity-csr-0a12-0001" else
         (0x0A5C, 0x21E8) if broadcom else
         (0xCAFE, 0x4012) if profile == "intel-reference-generic-product-name-pid4012" else
         (0xCAFE, 0x4011)
@@ -2690,6 +2703,9 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             "intel-reference-generic-external-product-name",
             "intel-reference-generic-intel-hci", "intel-reference-generic-product-name-intel-hci",
             "intel-reference-generic-external-product-name-intel-hci",
+            "intel-reference-generic-identity-broadcom-0a5c-21e8",
+            "intel-reference-generic-identity-asus-0b05-17cb",
+            "intel-reference-generic-identity-csr-0a12-0001",
         ):
             command.append("--intel-reference-descriptors-test-profile")
             if profile == "intel-reference-generic-bulk-alt":
@@ -2707,6 +2723,19 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 command.append("--intel-hci-response-test-profile")
             if profile == "intel-reference-generic-external-product-name-intel-hci":
                 command.append("--intel-hci-response-test-profile")
+            identity_overrides = {
+                "intel-reference-generic-identity-broadcom-0a5c-21e8": (0x0A5C, 0x21E8),
+                "intel-reference-generic-identity-asus-0b05-17cb": (0x0B05, 0x17CB),
+                "intel-reference-generic-identity-csr-0a12-0001": (0x0A12, 0x0001),
+            }
+            if profile in identity_overrides:
+                vendor_id, product_id = identity_overrides[profile]
+                command.extend([
+                    "--usb-internal-bt-product-name-test-profile",
+                    "--intel-hci-response-test-profile",
+                    "--usb-test-vendor-id", hex(vendor_id),
+                    "--usb-test-product-id", hex(product_id),
+                ])
             if profile == "intel-reference-generic-product-name-pid4012":
                 command.extend(["--usb-test-product-id", "0x4012"])
             if run_hci_init_matrix:

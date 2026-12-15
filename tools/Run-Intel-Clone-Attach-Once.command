@@ -257,6 +257,9 @@ if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
     MATRIX_FAILED=0
     candidates=(
         "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|automatic|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
+        "identity-broadcom-0a5c-21e8-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0A5C:21E8 with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-asus-0b05-17cb-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0B05:17CB with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-csr-0a12-0001-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0A12:0001 with the known-good Intel descriptor/HCI profile; identity-only A/B"
         "generic-cafe-auto-enumeration-external-product-string-intel-hci-capture-first-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; neutral product name; Intel HCI replies"
         "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; internal product name; generic HCI replies"
         "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s|explicit|0A5C:21E8; published BCM20702-family identity and descriptor profile"
