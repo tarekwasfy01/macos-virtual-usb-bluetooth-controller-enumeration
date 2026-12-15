@@ -59,6 +59,10 @@ USB enumeration or `SET_CONFIGURATION` alone does not count as controller
 adoption. A host-level crash/exception or failed recovery invalidates later
 cases; stop the matrix and restore the built-in controller before continuing.
 
+Close any browser page using Web Bluetooth before capture-first tests. Reports
+can identify Chrome or ChatGPT holding the virtual USB user client; that
+exclusive open prevents attribution to `bluetoothd` and invalidates the case.
+
 This matrix is sequential because macOS selects a system Bluetooth host
 controller; simultaneous virtual candidates would confound attribution rather
 than establish that macOS runs several primary controllers at once.

@@ -256,7 +256,7 @@ if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
     printf 'case\texpected_identity\texit_status\tconsole_log\tstructured_report\n' > "$INDEX"
     MATRIX_FAILED=0
     candidates=(
-        "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|auto|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
+        "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|automatic|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
         "generic-cafe-auto-enumeration-external-product-string-intel-hci-capture-first-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; neutral product name; Intel HCI replies"
         "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; internal product name; generic HCI replies"
         "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s|explicit|0A5C:21E8; published BCM20702-family identity and descriptor profile"
