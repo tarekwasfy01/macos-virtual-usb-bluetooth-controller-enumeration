@@ -3,24 +3,31 @@
 
 import argparse
 from datetime import datetime
+import fcntl
 import hashlib
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import wave
 
 
 TOOLS = Path(__file__).resolve().parent
-ROOT = TOOLS.parents[1]
+ROOT = TOOLS.parent
 WORK = ROOT / ".mac-toolchain/bluetooth-adoption-matrix"
 REPORT = TOOLS / "Report-Bluetooth-Controllers.py"
 HELPER = WORK / "intel-bt-capture"
+MATRIX_ADDRESS = os.environ.get("VCOM_MATRIX_ADDRESS", "127.0.0.1:43393")
+if not re.fullmatch(r"127\.0\.0\.1:[0-9]{1,5}", MATRIX_ADDRESS) or not 1 <= int(MATRIX_ADDRESS.rsplit(":", 1)[1]) <= 65535:
+    raise ValueError("VCOM_MATRIX_ADDRESS must be a loopback address with a valid port")
 # Capture complete daemon and Bluetooth-subsystem streams separately during
 # the bounded matrix interval. Filter only after collection so new messages do
 # not disappear and daemon-specific counters stay correctly attributed.
@@ -76,6 +83,79 @@ def hci_interrupt_event_packet_count(lines):
     legacy = re.compile(r"\bHCI EVENT TX ep1\b", re.I)
     current = re.compile(r"\bHCI TX type=0x04\s+endpoint=0x81\b", re.I)
     return sum(bool(legacy.search(line) or current.search(line)) for line in lines)
+
+
+def hci_interrupt_event_observations(lines):
+    """Count event codes and LE Meta subevents from logged interrupt-IN bytes."""
+    packet_pattern = re.compile(
+        r"\bHCI TX type=0x04\s+endpoint=0x81\b[^\n]*?\bpacket=([0-9a-fA-F ]+)$",
+        re.I,
+    )
+    event_codes = {}
+    le_subevents = {}
+    for line in lines:
+        match = packet_pattern.search(line)
+        if not match:
+            continue
+        try:
+            packet = bytes.fromhex(match.group(1))
+        except ValueError:
+            continue
+        if len(packet) < 2 or packet[1] != len(packet) - 2:
+            continue
+        code = packet[0]
+        event_codes[f"0x{code:02X}"] = event_codes.get(f"0x{code:02X}", 0) + 1
+        if code == 0x3E and len(packet) >= 3:
+            subevent = packet[2]
+            key = f"0x{subevent:02X}"
+            le_subevents[key] = le_subevents.get(key, 0) + 1
+    return {
+        "event_code_counts": event_codes,
+        "le_meta_subevent_counts": le_subevents,
+        "le_extended_advertising_report_count": le_subevents.get("0x0D", 0),
+    }
+
+
+def hci_non_success_command_responses(lines):
+    """Return non-success HCI Command Status/Complete events from endpoint 0x81."""
+    packet_pattern = re.compile(
+        r"^(.*?)\bHCI TX type=0x04\s+endpoint=0x81\b[^\n]*?\bpacket=([0-9a-fA-F ]+)$",
+        re.I,
+    )
+    failures = []
+    for line in lines:
+        match = packet_pattern.search(line)
+        if not match:
+            continue
+        try:
+            packet = bytes.fromhex(match.group(2))
+        except ValueError:
+            continue
+        if len(packet) < 2 or packet[1] != len(packet) - 2:
+            continue
+        if packet[0] == 0x0F and len(packet) >= 6:
+            status = packet[2]
+            opcode = packet[4] | (packet[5] << 8)
+            event_name = "Command Status"
+        elif packet[0] == 0x0E and len(packet) >= 6:
+            # HCI Event bytes do not include the USB packet-type byte. For
+            # Command Complete, indexes are: event, length, credits, opcode
+            # LSB/MSB, then return parameters (whose first byte is status).
+            # The shortest valid response is therefore six bytes total.
+            status = packet[5]
+            opcode = packet[3] | (packet[4] << 8)
+            event_name = "Command Complete"
+        else:
+            continue
+        if status:
+            failures.append({
+                "timestamp": match.group(1).strip(),
+                "event": event_name,
+                "opcode": f"0x{opcode:04X}",
+                "status": status,
+                "packet": packet.hex(" ").upper(),
+            })
+    return failures
 
 
 def cases():
@@ -246,6 +326,28 @@ def cases():
         "intel-reference-generic-product-name", "full", "developer", "capture-first", "explicit", 5, False,
     )
 
+    # Compare the exact internal product name against a neutral external name.
+    # The internal string can route bluetoothd into FC79 chipset detection,
+    # which was not present in the captured Intel startup. Keep descriptors,
+    # VID/PID, and capture-first timing fixed for this A/B.
+    yield "generic-cafe-auto-enumeration-external-product-string-intel-hci-capture-first-hold-20s", (
+        "intel-reference-generic-external-product-name-intel-hci", "full", "developer", "capture-first", "automatic", 5, False,
+    )
+
+    # Controlled counterpart to the internal-name generic-HCI case above.
+    # Keep VID/PID, descriptors, generic HCI replies, capture order, and daemon
+    # lifecycle fixed; change only iProduct so bluetoothd is not steered into
+    # the internal-name Broadcom VSC detection path.
+    yield "generic-cafe-auto-enumeration-external-product-string-generic-hci-capture-first-hold-20s", (
+        "intel-reference-generic-external-product-name", "full", "developer", "capture-first", "automatic", 5, False,
+    )
+    yield "generic-cafe-auto-enumeration-external-product-string-generic-hci-capture-first-restart-hold-20s", (
+        "intel-reference-generic-external-product-name", "full", "developer", "capture-first", "automatic", 5, False,
+    )
+    yield "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s", (
+        "intel-reference-generic-product-name", "full", "developer", "capture-first", "automatic", 5, False,
+    )
+
     # Native auto-enumeration matrix for generic CAFE:4011 with captured Intel
     # descriptors. Unlike the prior hold test, do not issue explicit
     # SET_CONFIGURATION: record whether macOS configures it on its own and
@@ -258,6 +360,34 @@ def cases():
     ):
         yield f"generic-cafe-auto-enumeration-{suffix}-capture-first-hold-20s", (
             profile, "full", "developer", "capture-first", "automatic", 5, False,
+        )
+    # Repeat the attach test with the capture-backed Intel HCI response profile.
+    # It matches the recorded 2026-12-14 reattach exchange; it is still not a
+    # complete controller implementation. The
+    # previous successful Reset run used generic HCI replies that advertised
+    # Broadcom manufacturer 0x000F, causing bluetoothd to ask FC79. This A/B
+    # instead reports the observed Intel manufacturer and exercises FC05/FC52.
+    for suffix in ("no-product-string", "internal-product-string"):
+        profile = "intel-reference-generic-intel-hci"
+        if suffix == "internal-product-string":
+            profile = "intel-reference-generic-product-name-intel-hci"
+        yield f"generic-cafe-auto-enumeration-intel-hci-{suffix}-capture-first-hold-20s", (
+            profile, "full", "developer", "capture-first", "automatic", 5, False,
+        )
+
+    # Native USB HCI class/IAD descriptor fixture with known Broadcom USB
+    # identities. The emulated firmware remains a shared BCM20702 test profile;
+    # these rows do not claim exact per-device firmware emulation.
+    yield "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s", (
+        "broadcom", "full", "developer", "capture-first", "automatic", 5, True,
+    )
+    for suffix, profile in (
+        ("asus-bt400-0b05-17cb", "broadcom-asus-bt400"),
+        ("bcm20702-module-0a5c-6417", "broadcom-module-6417"),
+        ("bcm2070-0a5c-217d", "broadcom-bcm2070-217d"),
+    ):
+        yield f"native-usb-broadcom-id-only-{suffix}-capture-first-hold-20s", (
+            profile, "full", "developer", "capture-first", "automatic", 5, True,
         )
 
     # A non-capture control for the no-HCI-alt profile separates descriptor
@@ -553,7 +683,7 @@ def count_bluetooth_usb_identity_retries(daemon_log):
     ))
 
 
-def snapshot(folder, phase, full=True):
+def snapshot(folder, phase, full=True, audio=False):
     (folder / f"{phase}.time").write_text(time.strftime("%Y-%m-%dT%H:%M:%S%z") + "\n")
     with (folder / f"{phase}.json").open("w") as out:
         subprocess.run([sys.executable, str(REPORT), "--fast"], stdout=out, check=True, timeout=10)
@@ -578,8 +708,13 @@ def snapshot(folder, phase, full=True):
         capture_driver_inventory(folder, phase)
     # Full System Profiler calls can take many seconds. Avoid them during a
     # short capture sample, but collect them at stable observation boundaries.
-    if full:
-        for data_type, suffix in (("SPBluetoothDataType", "bluetooth"), ("SPUSBDataType", "usb")):
+    if full or audio:
+        data_types = []
+        if full:
+            data_types.extend((("SPBluetoothDataType", "bluetooth"),
+                               ("SPUSBDataType", "usb")))
+        data_types.append(("SPAudioDataType", "audio"))
+        for data_type, suffix in data_types:
             result = subprocess.run(
                 ["/usr/sbin/system_profiler", data_type, "-json", "-timeout", "8"],
                 capture_output=True, text=True, timeout=12,
@@ -770,6 +905,59 @@ def classify_bluetooth_lifecycle_window(daemon_log, attach_log, capture_handoff_
         "device_open_after_capture_release_count": sum(e["event"] == "device_open" for e in after_capture_release),
         "device_create_after_shutdown_count": sum(e["event"] == "device_create" for e in after_shutdown),
         "device_open_after_shutdown_count": sum(e["event"] == "device_open" for e in after_shutdown),
+    }
+
+
+def summarize_daemon_capture_markers(daemon_log, lifecycle_window):
+    """Count daemon outcome markers during virtual capture separately from recovery."""
+    def parse_boundary(key):
+        value = lifecycle_window.get(key)
+        if not value:
+            return None
+        try:
+            return datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None
+
+    start = parse_boundary("capture_handoff_at")
+    end = parse_boundary("capture_released_at") or parse_boundary("clean_client_shutdown_at")
+    timestamp_pattern = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
+    markers = {
+        "stack_initialization_complete": "Stack initialization complete",
+        "hci_initialization_failed": "HCI initialization failed",
+        "status_408": "STATUS 408",
+        "status_46": "STATUS 46",
+        "uhe_mode": "Bluetooth Controller in UHE mode",
+        "read_local_version_failed": "OI_HCICMD_ReadLocalVersionInformation failed",
+        "set_event_mask_failed": "OI_HCICMD_SetEventMask returned",
+    }
+    counts = {scope: {name: 0 for name in markers}
+              for scope in ("during_capture", "after_capture_release", "anywhere")}
+    for line in daemon_log.splitlines():
+        matched = [name for name, marker in markers.items() if marker in line]
+        if not matched:
+            continue
+        counts["anywhere"].update({name: counts["anywhere"][name] + 1 for name in matched})
+        match = timestamp_pattern.match(line)
+        try:
+            timestamp = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S") if match else None
+        except ValueError:
+            timestamp = None
+        if timestamp is None or start is None:
+            continue
+        if timestamp >= start and (end is None or timestamp < end):
+            counts["during_capture"].update(
+                {name: counts["during_capture"][name] + 1 for name in matched}
+            )
+        elif end is not None and timestamp >= end:
+            counts["after_capture_release"].update(
+                {name: counts["after_capture_release"][name] + 1 for name in matched}
+            )
+    return {
+        "scope_definition": "daemon timestamps in [capture handoff, capture release); recovery is counted separately",
+        "capture_window_available": start is not None,
+        "capture_end_available": end is not None,
+        **counts,
     }
 
 
@@ -1222,6 +1410,89 @@ def parse_hci_command_timeline(wire_log):
     return rows
 
 
+def parse_intel_init_exchange_progress(wire_log):
+    """Report device-side command and completion evidence for Intel init gates."""
+    focus = (0x0C6D, 0x2060, 0x202F, 0x0C5B, 0x0C5A)
+    commands = {opcode: [] for opcode in focus}
+    completions = {opcode: [] for opcode in focus}
+    command_pattern = re.compile(
+        r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\.\d+) "
+        r"HCI COMMAND RX opcode=0x([0-9a-fA-F]{4}) len=(\d+) packet=([0-9a-fA-F ]+)$",
+        re.M,
+    )
+    for match in command_pattern.finditer(wire_log):
+        opcode = int(match.group(2), 16)
+        if opcode in commands:
+            commands[opcode].append({
+                "timestamp": match.group(1),
+                "parameter_length": int(match.group(3)),
+                "packet": match.group(4).strip(),
+            })
+
+    tx_pattern = re.compile(
+        r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\.\d+) "
+        r"HCI TX type=0x04 endpoint=0x[0-9a-fA-F]{2}[^\n]*?"
+        r"packet=([0-9a-fA-F ]+)$",
+        re.M,
+    )
+    for match in tx_pattern.finditer(wire_log):
+        try:
+            packet = bytes.fromhex(match.group(2))
+        except ValueError:
+            continue
+        if len(packet) < 6 or packet[0] != 0x0E or packet[1] != len(packet) - 2:
+            continue
+        opcode = int.from_bytes(packet[3:5], "little")
+        if opcode not in completions or opcode not in commands:
+            continue
+        completions[opcode].append({
+            "timestamp": match.group(1),
+            "status": packet[5],
+            "event": packet.hex(" ").upper(),
+        })
+
+    result = {}
+    for opcode in focus:
+        result[f"0x{opcode:04X}"] = {
+            "command_count": len(commands[opcode]),
+            "commands": commands[opcode],
+            "command_complete_count": len(completions[opcode]),
+            "command_completes": completions[opcode],
+            "all_completions_successful": (
+                all(row["status"] == 0 for row in completions[opcode])
+                if commands[opcode] and len(completions[opcode]) == len(commands[opcode])
+                else None
+            ),
+            "evidence_scope": "USB/IP device-side emulator trace; does not identify the host process",
+        }
+    return result
+
+
+def parse_hci_supported_command_observations(wire_log):
+    """Capture focused supported-command bits that gate host initialization."""
+    pattern = re.compile(
+        r"HCI SUPPORTED COMMANDS TX set_event_mask=(true|false) "
+        r"set_event_mask_page2=(true|false) le_set_event_mask=(true|false) "
+        r"write_simple_pairing_mode=(true|false) write_le_host_support=(true|false) "
+        r"le_read_maximum_data_length=(true|false) le_read_buffer_size_v2=(true|false) "
+        r"read_erroneous_data_reporting=(true|false) write_erroneous_data_reporting=(true|false)"
+    )
+    matches = pattern.findall(wire_log)
+    return {
+        "response_count": len(matches),
+        "set_event_mask": matches[-1][0] == "true" if matches else None,
+        "set_event_mask_page2": matches[-1][1] == "true" if matches else None,
+        "le_set_event_mask": matches[-1][2] == "true" if matches else None,
+        "write_simple_pairing_mode": matches[-1][3] == "true" if matches else None,
+        "write_le_host_support": matches[-1][4] == "true" if matches else None,
+        "le_read_maximum_data_length": matches[-1][5] == "true" if matches else None,
+        "le_read_buffer_size_v2": matches[-1][6] == "true" if matches else None,
+        "read_erroneous_data_reporting": matches[-1][7] == "true" if matches else None,
+        "write_erroneous_data_reporting": matches[-1][8] == "true" if matches else None,
+        "source": "emulator Read Local Supported Commands response; focused initialization capability bits only",
+    }
+
+
 def parse_configuration_descriptor(wire_log):
     """Decode the full configuration descriptor returned by the virtual USB device."""
     candidates = []
@@ -1364,7 +1635,7 @@ def captured_intel_configuration_sha256():
 
 def captured_intel_usb_descriptor_reference():
     """Return captured device/configuration/BOS bytes without inventing fields."""
-    reference = TOOLS.parent / "docs/intel-8087-0032-hci-reference.json"
+    reference = TOOLS.parent / "docs/captures/intel-8087-0032-hci-reference-sanitized.json"
     try:
         value = json.loads(reference.read_text())
         descriptors = value["usb_descriptor_reference"]
@@ -1958,7 +2229,7 @@ def read_bluetooth_nvram_state():
 
 
 def collect_exclusive_open_details(lines):
-    """Record the USB node and best-effort live process name for open failures."""
+    """Record both the rejected opener and existing exclusive owner."""
     details = []
     pattern = re.compile(
         r"failed to open (?P<device>[^@\n]+)@(?P<location>[0-9a-f]+):.*?"
@@ -1973,8 +2244,16 @@ def collect_exclusive_open_details(lines):
             "location_id": "0x" + match.group("location").lower(),
             "pid": int(match.group("pid")),
             "kernel_process_name": match.group("owner"),
+            "requesting_process_name": None,
             "live_process_name": None,
         }
+        requester = re.search(
+            r"\]\s+(?:\([^)]*\)\s+)?(?P<process>[^:@]+?)(?:@\([^)]*\))?: "
+            r"AppleUSBHostUserClient::openGated:",
+            line,
+        )
+        if requester:
+            row["requesting_process_name"] = requester.group("process")
         try:
             process = subprocess.run(
                 ["/bin/ps", "-p", str(row["pid"]), "-o", "comm="],
@@ -2065,18 +2344,157 @@ def record_capture_release(folder):
     handoff_path.write_text(json.dumps(handoff, indent=2) + "\n")
 
 
+def run_a2dp_playback_probe(folder, server_log, output_name, capture_proc):
+    """Play a quiet tone only after the native helper selected the virtual output."""
+    result = {
+        "requested": True,
+        "output_name": output_name,
+        "selection_marker_seen": False,
+        "played": False,
+        "afplay_exit_status": None,
+        "media_start_signal_seen": False,
+        "media_rtp_sbc_packets": 0,
+    }
+    deadline = time.monotonic() + 35
+    marker = f"COREAUDIO selected output={output_name}"
+    while time.monotonic() < deadline:
+        if capture_proc is not None and capture_proc.poll() is not None:
+            result["error"] = "physical-controller capture ended before output selection"
+            break
+        try:
+            text = server_log.read_text(errors="replace") if server_log.is_file() else ""
+        except OSError as exc:
+            text = ""
+            result["log_read_error"] = str(exc)
+        if marker in text:
+            result["selection_marker_seen"] = True
+            break
+        time.sleep(0.25)
+
+    if result["selection_marker_seen"]:
+        wav_path = folder / "a2dp-playback-probe.wav"
+        sample_rate = 44100
+        frame_count = sample_rate * 3
+        with wave.open(str(wav_path), "wb") as audio:
+            audio.setnchannels(2)
+            audio.setsampwidth(2)
+            audio.setframerate(sample_rate)
+            frames = bytearray()
+            for frame in range(frame_count):
+                # Quiet 440 Hz tone; capped at roughly -20 dBFS.
+                sample = int(32767 * 0.10 * math.sin(2 * math.pi * 440 * frame / sample_rate))
+                frames.extend(struct.pack("<hh", sample, sample))
+            audio.writeframes(frames)
+        result["wav"] = str(wav_path)
+        result["started_at"] = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        try:
+            playback = subprocess.run(
+                ["/usr/bin/afplay", "-v", "0.15", str(wav_path)],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            result["afplay_exit_status"] = playback.returncode
+            result["played"] = playback.returncode == 0
+            (folder / "a2dp-playback-probe.log").write_text(
+                f"exit_status={playback.returncode}\nstdout:\n{playback.stdout}\nstderr:\n{playback.stderr}"
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            result["error"] = str(exc)
+        result["finished_at"] = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    else:
+        result.setdefault("error", "Core Audio output-selection marker not observed within 35 seconds")
+
+    try:
+        text = server_log.read_text(errors="replace") if server_log.is_file() else ""
+    except OSError:
+        text = ""
+    result["media_start_signal_seen"] = bool(re.search(
+        r"AVDTP\[[^\]]+\] command signal=0x07\b", text, re.IGNORECASE,
+    ))
+    result["media_rtp_sbc_packets"] = len(re.findall(
+        r"AVDTP\[[^\]]+\].*(?:RTP|media packet|SBC frame)", text, re.IGNORECASE,
+    ))
+    # AVDTP writes captures beneath Cable-N, where N is the configured audio
+    # accessory index. Search the real output tree instead of checking its root.
+    media_captures = sorted((folder / "server-output").glob("Cable-*/**/a2dp-media.rtp-sbc"))
+    media_capture_bytes = sum(path.stat().st_size for path in media_captures if path.is_file())
+    result["media_capture_files"] = [str(path) for path in media_captures]
+    result["media_capture_file"] = str(media_captures[0]) if len(media_captures) == 1 else None
+    result["media_capture_bytes_at_probe_end"] = media_capture_bytes
+    decoded_captures = sorted((folder / "server-output").glob("Cable-*/**/a2dp-decoded-*.wav"))
+    result["decoded_pcm_files"] = [str(path) for path in decoded_captures]
+    result["decoded_pcm"] = [wav_audio_metrics(path) for path in decoded_captures]
+    return result
+
+
+def wav_audio_metrics(path):
+    """Summarize decoded A2DP PCM without storing or printing audio samples."""
+    try:
+        with wave.open(str(path), "rb") as audio:
+            channels = audio.getnchannels()
+            rate = audio.getframerate()
+            frames = audio.getnframes()
+            raw = audio.readframes(frames)
+        sample_count = len(raw) // 2
+        if channels not in (1, 2) or sample_count == 0:
+            return {"file": str(path), "error": "empty or unsupported PCM format"}
+        samples = struct.unpack("<%dh" % sample_count, raw[:sample_count * 2])
+        mono = [samples[i] if channels == 1 else (samples[i] + samples[i + 1]) / 2.0
+                for i in range(0, sample_count, channels)]
+        rms = math.sqrt(sum(sample * sample for sample in mono) / len(mono))
+        peak = max(abs(sample) for sample in samples)
+        clipped = sum(1 for sample in samples if abs(sample) >= 32760)
+        silence = sum(1 for sample in mono if abs(sample) <= 32)
+        channel_rms = [math.sqrt(sum(sample * sample for sample in samples[ch::channels]) /
+                                 max(1, len(samples[ch::channels]))) for ch in range(channels)]
+        # Analyze a one-second middle window so a short generated tone is not
+        # diluted by the silent pre-roll or the post-playback tail.
+        window_size = min(rate, len(mono))
+        start = max(0, (len(mono) - window_size) // 2)
+        window = mono[start:start + window_size]
+        bin_index = round(440 * len(window) / rate) if rate else 0
+        omega = 2 * math.pi * bin_index / len(window) if window else 0
+        coefficient = 2 * math.cos(omega)
+        q1 = q2 = 0.0
+        for sample in window:
+            q0 = sample + coefficient * q1 - q2
+            q2, q1 = q1, q0
+        power = max(0.0, q1 * q1 + q2 * q2 - coefficient * q1 * q2)
+        tone_rms = math.sqrt(2 * power) / len(window) if window else 0.0
+        residual_rms = math.sqrt(max(0.0, rms * rms - tone_rms * tone_rms))
+        tone_residual_db = 20 * math.log10(tone_rms / residual_rms) if tone_rms > 0 and residual_rms > 0 else None
+        return {"file": str(path), "frames": frames, "rate": rate, "channels": channels,
+                "duration_seconds": round(frames / rate, 3) if rate else 0,
+                "rms": round(rms, 2), "tone_440_rms": round(tone_rms, 2),
+                "rms_dbfs": round(20 * math.log10(rms / 32768), 2) if rms > 0 else None,
+                "peak": peak, "peak_dbfs": round(20 * math.log10(peak / 32768), 2) if peak > 0 else None,
+                "clipped_samples": clipped, "clipped_percent": round(100 * clipped / sample_count, 5),
+                "near_silence_percent": round(100 * silence / len(mono), 3),
+                "channel_rms": [round(x, 2) for x in channel_rms],
+                "stereo_rms_imbalance_db": round(20 * math.log10(channel_rms[0] / channel_rms[1]), 2)
+                    if channels == 2 and channel_rms[0] > 0 and channel_rms[1] > 0 else None,
+                "tone_440_fraction": round(tone_rms / rms, 3) if rms else 0.0,
+                "tone_440_to_residual_db": round(tone_residual_db, 2) if tone_residual_db is not None else None}
+    except (OSError, EOFError, ValueError, wave.Error, struct.error) as exc:
+        return {"file": str(path), "error": str(exc)}
+
+
 def run_case(name, row, client, server, keychain=None, quick=False,
              observe_seconds=0.0, observe_interval=1.0,
              restart_bluetoothd_after_capture=False,
              restart_bluetoothd_twice_after_capture=False,
              probe_sco_alternates=False, run_bulk_probe=False,
              run_hci_init_matrix=False, server_overrides=None,
-             skip_interface_probes=False, configure_before_snapshot=False):
+             skip_interface_probes=False, configure_before_snapshot=False,
+             unconfigure_internal_during_capture=False,
+             probe_a2dp_playback=False):
     profile, speed, _, order, config, settle, broadcom = row
     sco_as_bulk = bool((server_overrides or {}).get("sco_endpoints_as_bulk"))
     target_vendor, target_product = (
         (0x8087, 0x0032) if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-bulk-alt", "intel-clone-product-name") else
         (0x0A12, 0x0001) if profile == "csr-e0" else
+        (0x0B05, 0x17CB) if profile == "broadcom-asus-bt400" else
+        (0x0A5C, 0x6417) if profile == "broadcom-module-6417" else
+        (0x0A5C, 0x217D) if profile == "broadcom-bcm2070-217d" else
         (0x0A5C, 0x21E8) if broadcom else
         (0xCAFE, 0x4012) if profile == "intel-reference-generic-product-name-pid4012" else
         (0xCAFE, 0x4011)
@@ -2115,6 +2533,11 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             ], check=True)
     env = dict(os.environ, VCOM_USBIP_TRACE_CI="1")
     env.pop("VCOM_USBIP_EXPERIMENTAL_PERIODIC_FRAMES", None)
+    fcfe_return_parameters = (server_overrides or {}).get("fcfe_return_parameters")
+    if fcfe_return_parameters:
+        # Scope the selected candidate to this server child only. The profile,
+        # descriptors and parent environment stay fixed for the next matrix case.
+        env["VCOM_BROADCOM_FCFE_RET_HEX"] = fcfe_return_parameters
     if profile in ("internal-connector", "intel-clone-internal-connector"):
         env["VCOM_USBIP_INTERNAL_CONNECTOR"] = "1"
     else:
@@ -2176,7 +2599,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 proc.wait()
 
     def attach():
-        return spawn("attach", [str(client), "--server", "127.0.0.1:43393", "--attach", "1-1",
+        return spawn("attach", [str(client), "--server", MATRIX_ADDRESS, "--attach", "1-1",
                                  "--shutdown-on-stdin"])[0]
 
     try:
@@ -2200,9 +2623,19 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         spawn("bluetooth-firmware", ["/usr/bin/log", "stream", "--style", "compact",
                                      "--level", "debug", "--predicate",
                                      FIRMWARE_LOG_PREDICATE])
-        snapshot(folder, "before", full=not quick)
-        command = [str(server), "--listen", "127.0.0.1:43393", "--console", "--verbose",
+        snapshot(folder, "before", full=not quick,
+                 audio=bool((server_overrides or {}).get("audio_only")))
+        command = [str(server), "--listen", MATRIX_ADDRESS, "--console", "--verbose",
                    "--usb-speed", speed, "--output", str(folder / "server-output")]
+        if (server_overrides or {}).get("auto_connect_virtual_peer"):
+            command.extend([
+                "--auto-connect",
+                "--auto-connect-address", "02:00:00:CA:00:21",
+                "--auto-connect-output-name",
+                (server_overrides or {}).get("auto_connect_output_name", "Virtual Bluetooth Headset"),
+            ])
+        if (server_overrides or {}).get("audio_only"):
+            command.append("--audio-only")
         if profile == "csr-e0":
             command.append("--csr-usb-hci-test-profile")
         elif profile == "composite":
@@ -2211,6 +2644,18 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             command.append("--broadcom-standard-device-class")
         elif profile == "broadcom-minimal-e0":
             command.append("--broadcom-minimal-e0-hci")
+        elif profile in ("broadcom-asus-bt400", "broadcom-module-6417", "broadcom-bcm2070-217d"):
+            test_ids = {
+                "broadcom-asus-bt400": (0x0B05, 0x17CB),
+                "broadcom-module-6417": (0x0A5C, 0x6417),
+                "broadcom-bcm2070-217d": (0x0A5C, 0x217D),
+            }
+            vendor_id, product_id = test_ids[profile]
+            command.extend(["--usb-test-vendor-id", hex(vendor_id),
+                            "--usb-test-product-id", hex(product_id),
+                            "--broadcom-standard-device-class"])
+        elif profile == "broadcom" and broadcom:
+            command.append("--broadcom-standard-device-class")
         elif profile in ("broadcom-minimal-e0-event64", "broadcom-minimal-e0-internal-metadata"):
             command.extend(["--broadcom-minimal-e0-hci", "--usb-hci-event-max-packet", "64"])
             if profile == "broadcom-minimal-e0-internal-metadata":
@@ -2242,12 +2687,26 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         elif profile in (
             "intel-reference-generic", "intel-reference-generic-bulk-alt",
             "intel-reference-generic-product-name", "intel-reference-generic-product-name-pid4012",
+            "intel-reference-generic-external-product-name",
+            "intel-reference-generic-intel-hci", "intel-reference-generic-product-name-intel-hci",
+            "intel-reference-generic-external-product-name-intel-hci",
         ):
             command.append("--intel-reference-descriptors-test-profile")
             if profile == "intel-reference-generic-bulk-alt":
                 command.append("--intel-usb-bulk-alt-test-profile")
-            if profile in ("intel-reference-generic-product-name", "intel-reference-generic-product-name-pid4012"):
+            if profile in (
+                "intel-reference-generic-product-name", "intel-reference-generic-product-name-pid4012",
+                "intel-reference-generic-product-name-intel-hci",
+            ):
                 command.append("--usb-internal-bt-product-name-test-profile")
+            if profile == "intel-reference-generic-external-product-name":
+                command.extend(["--usb-test-product-name", "USB Bluetooth Adapter"])
+            if profile == "intel-reference-generic-external-product-name-intel-hci":
+                command.extend(["--usb-test-product-name", "USB Bluetooth Adapter"])
+            if profile in ("intel-reference-generic-intel-hci", "intel-reference-generic-product-name-intel-hci"):
+                command.append("--intel-hci-response-test-profile")
+            if profile == "intel-reference-generic-external-product-name-intel-hci":
+                command.append("--intel-hci-response-test-profile")
             if profile == "intel-reference-generic-product-name-pid4012":
                 command.extend(["--usb-test-product-id", "0x4012"])
             if run_hci_init_matrix:
@@ -2282,7 +2741,8 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 command.append("--usb-diagnostic-sco-as-bulk")
         proc, path = spawn("server", command)
         if not wait_for(path, "listening on", proc, 4):
-            raise RuntimeError("USB/IP server failed to start")
+            detail = path.read_text(errors="replace").strip()[-1000:]
+            raise RuntimeError(f"USB/IP server failed to start on {MATRIX_ADDRESS}; see {path}: {detail}")
         if order in ("virtual-first", "control"):
             attach_proc = attach()
             # Give enumeration/configuration a bounded opportunity before the
@@ -2300,14 +2760,24 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 if proc.returncode != 0:
                     raise RuntimeError(f"early SET_CONFIGURATION diagnostic failed with exit {proc.returncode}; see {configure_log}")
                 configured_early = True
-            snapshot(folder, "virtual-attached", full=not quick)
+            snapshot(folder, "virtual-attached", full=not quick,
+                     audio=bool((server_overrides or {}).get("audio_only")))
             if not skip_interface_probes:
                 probe_usb_interfaces(folder, "virtual-attached", probe_binary)
         if order != "control":
             capture_seconds = min(120, max(45, int(40 + observe_seconds)))
-            proc, path = spawn("capture", ["/usr/bin/sudo", "-n", str(HELPER), "--capture", "--seconds", str(capture_seconds)])
-            if not wait_for(path, "Capture opened", proc, 3):
-                raise RuntimeError("Intel capture did not open")
+            capture_command = ["/usr/bin/sudo", "-n", str(HELPER), "--capture"]
+            if unconfigure_internal_during_capture:
+                capture_command.append("--unconfigure-during-capture")
+            capture_command.extend(["--seconds", str(capture_seconds)])
+            proc, path = spawn("capture", capture_command)
+            if not wait_for(path, "Capture opened", proc, 8):
+                detail = path.read_text(errors="replace").strip()
+                if not detail:
+                    detail = "helper produced no output before its startup deadline"
+                raise RuntimeError(
+                    f"Intel capture did not open; helper log {path}: {detail[-1200:]}"
+                )
         if order == "capture-first":
             # Capture does not remove the USB node. Wait for the observable
             # handoff: Intel remains enumerated, but bluetoothd no longer owns it.
@@ -2317,7 +2787,8 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             if removal_event_seen:
                 attach_proc = attach()
                 time.sleep(2)
-                snapshot(folder, "virtual-attached", full=False)
+                snapshot(folder, "virtual-attached", full=False,
+                         audio=bool((server_overrides or {}).get("audio_only")))
                 if not skip_interface_probes:
                     probe_usb_interfaces(folder, "virtual-attached", probe_binary)
                 if probe_sco_alternates:
@@ -2381,17 +2852,41 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             before_match = re.search(r"(?m)^\s*pid = (\d+)", before.stdout)
             daemon_pid_before_restart = int(before_match.group(1)) if before_match else None
             snapshot(folder, "before-bluetoothd-restart", full=False)
-            restart = subprocess.run(
-                ["/usr/bin/sudo", "-n", "/bin/launchctl", "kickstart", "-k",
-                 "system/com.apple.bluetoothd"],
-                capture_output=True, text=True, timeout=12,
-            )
+            restart_timed_out = False
+            # A capture handoff can leave bluetoothd between launchd starts:
+            # `launchctl print` then reports `active count = 0` / `spawn
+            # scheduled` and no PID. `kickstart -k` is wrong in that state: it
+            # asks launchd to kill/restart an instance that does not exist and
+            # can hang with “launch already in progress”. Ask launchd to start
+            # the service instead. Preserve the historical forced-restart
+            # behavior when an actual daemon PID is present.
+            restart_command = ["/usr/bin/sudo", "-n", "/bin/launchctl", "kickstart"]
+            if daemon_pid_before_restart:
+                restart_command.append("-k")
+            restart_command.append("system/com.apple.bluetoothd")
+            try:
+                restart = subprocess.run(
+                    restart_command, capture_output=True, text=True, timeout=12,
+                )
+            except subprocess.TimeoutExpired as exc:
+                # kickstart -k can outlive its CLI deadline while launchd is
+                # terminating bluetoothd. Do not abort the capture immediately:
+                # first determine whether launchd actually replaced the PID.
+                restart_timed_out = True
+                stdout = exc.stdout or ""
+                stderr = exc.stderr or ""
+                if isinstance(stdout, bytes):
+                    stdout = stdout.decode(errors="replace")
+                if isinstance(stderr, bytes):
+                    stderr = stderr.decode(errors="replace")
+                restart = subprocess.CompletedProcess(restart_command, 124, stdout, stderr)
             (folder / "bluetoothd-restart.log").write_text(
-                f"exit={restart.returncode}\nstdout={restart.stdout}\nstderr={restart.stderr}\n"
+                f"exit={restart.returncode}\ntimed_out={restart_timed_out}\n"
+                f"stdout={restart.stdout}\nstderr={restart.stderr}\n"
             )
-            if restart.returncode != 0:
-                raise RuntimeError("launchd could not restart bluetoothd; see bluetoothd-restart.log")
-            deadline = time.monotonic() + 10
+            # Launchd may be in backoff after an earlier failed daemon start.
+            # Keep the capture open while allowing that start to settle.
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 after = subprocess.run(
                     ["/bin/launchctl", "print", "system/com.apple.bluetoothd"],
@@ -2404,7 +2899,12 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                     break
                 time.sleep(0.25)
             if not daemon_pid_after_restart or daemon_pid_after_restart == daemon_pid_before_restart:
-                raise RuntimeError("bluetoothd did not visibly relaunch within 10 seconds")
+                if restart_timed_out or restart.returncode != 0:
+                    raise RuntimeError("launchctl start/restart failed or timed out and bluetoothd did not become active; see bluetoothd-restart.log and launchctl-after-restart.txt")
+                raise RuntimeError("bluetoothd did not become active within 30 seconds; see launchctl-after-restart.txt")
+            if restart_timed_out or restart.returncode != 0:
+                with (folder / "bluetoothd-restart.log").open("a") as out:
+                    out.write(f"\nrestart_confirmed_by_pid_change={daemon_pid_before_restart}->{daemon_pid_after_restart}\n")
             time.sleep(5)
             snapshot(folder, "after-bluetoothd-restart", full=False)
             if restart_bluetoothd_twice_after_capture:
@@ -2421,16 +2921,26 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 second_before_match = re.search(r"(?m)^\s*pid = (\d+)", before_second.stdout)
                 second_pid_before = int(second_before_match.group(1)) if second_before_match else None
                 snapshot(folder, "before-second-bluetoothd-restart", full=False)
-                second_restart = subprocess.run(
-                    ["/usr/bin/sudo", "-n", "/bin/launchctl", "kickstart", "-k",
-                     "system/com.apple.bluetoothd"],
-                    capture_output=True, text=True, timeout=12,
-                )
+                second_restart_timed_out = False
+                second_restart_command = ["/usr/bin/sudo", "-n", "/bin/launchctl", "kickstart", "-k",
+                                          "system/com.apple.bluetoothd"]
+                try:
+                    second_restart = subprocess.run(
+                        second_restart_command, capture_output=True, text=True, timeout=12,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    second_restart_timed_out = True
+                    stdout = exc.stdout or ""
+                    stderr = exc.stderr or ""
+                    if isinstance(stdout, bytes):
+                        stdout = stdout.decode(errors="replace")
+                    if isinstance(stderr, bytes):
+                        stderr = stderr.decode(errors="replace")
+                    second_restart = subprocess.CompletedProcess(second_restart_command, 124, stdout, stderr)
                 (folder / "bluetoothd-second-restart.log").write_text(
-                    f"exit={second_restart.returncode}\nstdout={second_restart.stdout}\nstderr={second_restart.stderr}\n"
+                    f"exit={second_restart.returncode}\ntimed_out={second_restart_timed_out}\n"
+                    f"stdout={second_restart.stdout}\nstderr={second_restart.stderr}\n"
                 )
-                if second_restart.returncode != 0:
-                    raise RuntimeError("second launchd bluetoothd restart failed; see bluetoothd-second-restart.log")
                 second_pid_after = None
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
@@ -2452,7 +2962,12 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                     "waited_for_endpoint_activity_seconds": 2,
                 }, indent=2))
                 if not second_pid_after or second_pid_after == second_pid_before:
+                    if second_restart_timed_out or second_restart.returncode != 0:
+                        raise RuntimeError("second launchd restart failed or timed out and bluetoothd PID did not change")
                     raise RuntimeError("bluetoothd did not visibly relaunch for the second time")
+                if second_restart_timed_out or second_restart.returncode != 0:
+                    with (folder / "bluetoothd-second-restart.log").open("a") as out:
+                        out.write(f"\nrestart_confirmed_by_pid_change={second_pid_before}->{second_pid_after}\n")
                 time.sleep(5)
                 snapshot(folder, "after-second-bluetoothd-restart", full=False)
         if observe_seconds > 0:
@@ -2463,7 +2978,18 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 snapshot(folder, phase, full=False)
                 sample += 1
                 time.sleep(min(observe_interval, max(0, deadline - time.monotonic())))
-        snapshot(folder, "during", full=not quick)
+        a2dp_playback_probe = None
+        if probe_a2dp_playback:
+            a2dp_playback_probe = run_a2dp_playback_probe(
+                folder, folder / "server.log",
+                (server_overrides or {}).get("auto_connect_output_name", "Virtual Bluetooth Headset"),
+                children.get("capture"),
+            )
+            (folder / "a2dp-playback-probe.json").write_text(
+                json.dumps(a2dp_playback_probe, indent=2) + "\n"
+            )
+        snapshot(folder, "during", full=not quick,
+                 audio=bool((server_overrides or {}).get("audio_only")))
         if not skip_interface_probes:
             probe_usb_interfaces(folder, "during", probe_binary)
         observed_while_captured = order != "control" and children["capture"].poll() is None
@@ -2479,7 +3005,8 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             # a controller before it reclaims the physical USB interface.
             # A 2-second sample was too early on this host.
             time.sleep(3 if quick else 15)
-            snapshot(folder, "recovered", full=not quick)
+            snapshot(folder, "recovered", full=not quick,
+                     audio=bool((server_overrides or {}).get("audio_only")))
         finally:
             stop("bluetoothd")
             stop("bluetooth-subsystem")
@@ -2489,6 +3016,22 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             stop("bluetooth-firmware")
             collect_persisted_logs(folder, case_started, datetime.now().astimezone())
     wire = (folder / "server.log").read_text(errors="replace")
+    if a2dp_playback_probe is not None:
+        a2dp_playback_probe["media_start_signal_seen"] = bool(re.search(
+            r"AVDTP\[[^\]]+\] command signal=0x07\b", wire, re.IGNORECASE,
+        ))
+        media_captures = sorted((folder / "server-output").glob("Cable-*/a2dp-media.rtp-sbc"))
+        a2dp_playback_probe["media_capture_files"] = [str(path) for path in media_captures]
+        a2dp_playback_probe["media_capture_file"] = str(media_captures[0]) if len(media_captures) == 1 else None
+        a2dp_playback_probe["media_capture_bytes_final"] = sum(
+            path.stat().st_size for path in media_captures if path.is_file()
+        )
+        decoded_captures = sorted((folder / "server-output").glob("Cable-*/a2dp-decoded-*.wav"))
+        a2dp_playback_probe["decoded_pcm_files"] = [str(path) for path in decoded_captures]
+        a2dp_playback_probe["decoded_pcm"] = [wav_audio_metrics(path) for path in decoded_captures]
+        (folder / "a2dp-playback-probe.json").write_text(
+            json.dumps(a2dp_playback_probe, indent=2) + "\n"
+        )
     product_string_evidence = parse_usb_product_string_descriptors(wire)
     usb_descriptor_comparison = parse_usb_descriptor_transfers(wire)
     daemon_stream = (folder / "bluetoothd.log").read_text(errors="replace")
@@ -2651,6 +3194,12 @@ def run_case(name, row, client, server, keychain=None, quick=False,
     target_vendor = 0x8087 if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-bulk-alt", "intel-clone-product-name") else (0x0A5C if broadcom else 0xCAFE)
     if profile == "csr-e0":
         target_vendor, target_product = 0x0A12, 0x0001
+    elif profile == "broadcom-asus-bt400":
+        target_vendor, target_product = 0x0B05, 0x17CB
+    elif profile == "broadcom-module-6417":
+        target_vendor, target_product = 0x0A5C, 0x6417
+    elif profile == "broadcom-bcm2070-217d":
+        target_vendor, target_product = 0x0A5C, 0x217D
     else:
         target_product = 0x0032 if profile in (
             "intel-clone", "intel-clone-internal-connector",
@@ -2844,7 +3393,16 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         usbhost, virtual_location_id,
     )
     hci_wire_timeline = parse_hci_command_timeline(wire)
+    intel_init_exchange_progress = parse_intel_init_exchange_progress(wire)
+    supported_command_observation = parse_hci_supported_command_observations(wire)
     virtual_hci_opcodes = {row["opcode"][2:] for row in hci_wire_timeline}
+    hci_wire_opcodes_in_order = [row["opcode"] for row in hci_wire_timeline]
+    fcfe_positions = [index for index, opcode in enumerate(hci_wire_opcodes_in_order)
+                      if opcode == "0xFCFE"]
+    after_first_fcfe = (
+        hci_wire_opcodes_in_order[fcfe_positions[0] + 1:]
+        if fcfe_positions else []
+    )
     bulk_hci_command_count = len(re.findall(
         r"HCI BULK SERIALIZED RX .* type=0x01 ", wire,
     ))
@@ -2885,9 +3443,13 @@ def run_case(name, row, client, server, keychain=None, quick=False,
     bluetooth_lifecycle_window = classify_bluetooth_lifecycle_window(
         daemon, attach_log, folder / "capture-handoff.json",
     )
+    daemon_capture_markers = summarize_daemon_capture_markers(
+        daemon, bluetooth_lifecycle_window,
+    )
     deferred_no_worker_acks = deferred_no_worker_ack_summary(attach_log)
-    print(json.dumps({
+    report = {
         "case": name,
+        "fcfe_return_parameters_override": fcfe_return_parameters,
         "interface_probes_skipped": skip_interface_probes,
         "configuration_before_snapshot": configured_early,
         "client_graceful_shutdown_completed": "USB/IP attach shutdown: runtime " in attach_log and " closed cleanly" in attach_log,
@@ -2899,9 +3461,14 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             "project-cafe-4011-with-captured-intel-descriptors" if profile in (
                 "intel-reference-generic", "intel-reference-generic-bulk-alt",
                 "intel-reference-generic-product-name",
-                "intel-reference-generic-bulk-alt",
+                "intel-reference-generic-intel-hci",
+                "intel-reference-generic-product-name-intel-hci",
+                "intel-reference-generic-external-product-name-intel-hci",
             ) else
             "csr-0a12-0001-identity-probe" if profile == "csr-e0" else
+            "broadcom-bcm20702-asus-0b05-17cb-test" if profile == "broadcom-asus-bt400" else
+            "broadcom-bcm20702-module-0a5c-6417-test" if profile == "broadcom-module-6417" else
+            "broadcom-bcm2070-0a5c-217d-id-only-test" if profile == "broadcom-bcm2070-217d" else
             "broadcom-bcm20702-test" if broadcom else "project-default"
         ),
         "descriptor_profile": (
@@ -2912,11 +3479,17 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             "intel-8087-0032-bcdusb201-bcddevice0-strings0-event64-no-bulk-serialization-alt1" if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-product-name") else
             "intel-8087-0032-bcdusb201-bcddevice0-strings0-event64-with-bulk-serialization-alt1" if profile == "intel-clone-bulk-alt" else
             "captured-intel-descriptors-generic-id-with-bulk-serialization-alt1" if profile == "intel-reference-generic-bulk-alt" else
+            "captured-intel-descriptors-generic-id-with-internal-product-name-and-intel-hci" if profile == "intel-reference-generic-product-name-intel-hci" else
+            "captured-intel-descriptors-generic-id-with-external-product-name-and-intel-hci" if profile == "intel-reference-generic-external-product-name-intel-hci" else
+            "captured-intel-descriptors-generic-id-with-intel-hci" if profile == "intel-reference-generic-intel-hci" else
             "captured-intel-descriptors-generic-id-with-internal-product-name" if profile == "intel-reference-generic-product-name" else
             "captured-intel-configuration-and-device-metadata-with-project-vid-pid" if profile == "intel-reference-generic" else
             "broadcom-bcm20702a0-e0-iad-alt6" if profile == "broadcom-e0" else
+            "broadcom-bcm20702a0-standard-class-IAD-alt6" if profile in ("broadcom", "broadcom-asus-bt400", "broadcom-module-6417", "broadcom-bcm2070-217d") else
             "broadcom-bcm20702a0-reference" if broadcom else profile
         ),
+        "target_usb_vendor_id": f"0x{target_vendor:04X}",
+        "target_usb_product_id": f"0x{target_product:04X}",
         "usb_speed": speed,
         **product_string_evidence,
         "attach_order": order,
@@ -2940,6 +3513,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         "settle_seconds": settle,
         "observe_seconds": observe_seconds,
         "observe_interval_seconds": observe_interval if observe_seconds else None,
+        "a2dp_playback_probe": a2dp_playback_probe,
         "legacy_hci_commands": len(legacy_hci_commands),
         "bulk_hci_commands": len(re.findall(r"HCI BULK SERIALIZED RX .* type=0x01 ", wire)),
         "legacy_hci_reset_observed": legacy_hci_reset,
@@ -2987,6 +3561,9 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             "owner_at_during_sample": during_virtual["exclusive_owner"],
             "reported_exclusive_holders_in_open_conflicts": virtual_exclusive_blockers,
         },
+        # Preserve the rejected caller separately from the holder so a
+        # Chrome/WebUSB or other app open cannot be misattributed to bluetoothd.
+        "virtual_exclusive_open_attempts": virtual_exclusive_blockers,
         "virtual_exclusive_open_conflicts": virtual_exclusive_blockers,
         # Backward-compatible key retained; entries are the existing holders
         # named by openGated conflict logs, not the process whose open failed.
@@ -3022,6 +3599,17 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         "standard_control_request_count": len(hci_standard_requests),
         "endpoint_or_usbhost_log_lines": sum("endpoint" in line.lower() or "pipe" in line.lower() for line in usbhost.splitlines()),
         "capture_still_open_at_sample": observed_while_captured,
+        "internal_unconfigure_during_capture_requested": unconfigure_internal_during_capture,
+        "internal_unconfigure_observed": (
+            "temporarily unconfigured (SET_CONFIGURATION=0)" in
+            ((folder / "capture.log").read_text(errors="replace")
+             if (folder / "capture.log").is_file() else "")
+        ),
+        "internal_configuration_restored_before_capture_release": (
+            "configuration restored to 1 before releasing capture" in
+            ((folder / "capture.log").read_text(errors="replace")
+             if (folder / "capture.log").is_file() else "")
+        ),
         "bluetoothd_removal_event_seen_before_virtual_attach": removal_event_seen,
         "bluetoothd_restart_requested": restart_bluetoothd_after_capture,
         "bluetoothd_second_restart_requested": restart_bluetoothd_twice_after_capture,
@@ -3233,7 +3821,24 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         "hci_control_command_count": len(legacy_hci_commands),
         "hci_control_command_opcodes": hci_control_command_opcodes,
         "hci_wire_command_timeline": hci_wire_timeline[:200],
+        "intel_init_exchange_progress": intel_init_exchange_progress,
+        "hci_supported_command_observation": supported_command_observation,
+        "fcfe_matrix_diagnostics": {
+            "return_parameters_override": fcfe_return_parameters,
+            "controller_selection_result_semantics": "bluetoothd selection-branch log only; does not establish successful HCI initialization",
+            "fcfe_command_count": len(fcfe_positions),
+            "read_local_version_after_fcfe": "0x1001" in after_first_fcfe,
+            "set_event_mask_after_fcfe": "0x0C01" in after_first_fcfe,
+            "set_event_mask_page2_after_fcfe": "0x0C63" in after_first_fcfe,
+            "bluetoothd_stack_initialization_complete_during_capture": daemon_capture_markers["during_capture"]["stack_initialization_complete"] > 0,
+            "bluetoothd_hci_initialization_failed_during_capture": daemon_capture_markers["during_capture"]["hci_initialization_failed"] > 0,
+            "bluetoothd_status_408_during_capture_count": daemon_capture_markers["during_capture"]["status_408"],
+            "bluetoothd_status_46_during_capture_count": daemon_capture_markers["during_capture"]["status_46"],
+            "bluetoothd_outcome_markers": daemon_capture_markers,
+        },
         "hci_interrupt_event_count": hci_interrupt_event_packet_count(wire.splitlines()),
+        "hci_interrupt_event_observations": hci_interrupt_event_observations(wire.splitlines()),
+        "hci_non_success_command_responses": hci_non_success_command_responses(wire.splitlines()),
         "hci_sender_attribution": {
             "usbip_observed_commands": len(hci_wire_timeline),
             "daemon_open_marker_seen": "BTDeviceOpen] called" in daemon,
@@ -3261,11 +3866,18 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         "usb_exclusive_open_details": exclusive_open_details,
         "controller_snapshots": controller_snapshots,
         "logs": str(folder),
+        "coreaudio_inventory_snapshots": {
+            phase: str(folder / f"{phase}.audio.json")
+            for phase in ("before", "during", "recovered")
+            if (folder / f"{phase}.audio.json").is_file()
+        },
         "service_plane_snapshot": (
             str(folder / "during.services.ioreg")
             if (folder / "during.services.ioreg").is_file() else None
         ),
-    }, indent=2))
+    }
+    (folder / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
 
 
 def walk_dicts(value):
@@ -3292,6 +3904,11 @@ def main():
     parser.add_argument("--configuration", choices=("automatic", "explicit"), help="override configuration behavior")
     parser.add_argument("--settle-seconds", type=int, help="override the bounded settle interval")
     parser.add_argument("--event-packet-size", type=int, choices=(16, 64))
+    parser.add_argument(
+        "--fcfe-return-parameters",
+        choices=("01", "00:04:00:00", "00:04:00:01", "00:04:00:02", "00:04:01:02"),
+        help="LOCAL EXPERIMENT ONLY: select a recorded FCFE candidate; valid only for the internal-product-name capture-first case",
+    )
     parser.add_argument("--bcd-usb", type=lambda value: int(value, 0))
     parser.add_argument("--bcd-device", type=lambda value: int(value, 0))
     parser.add_argument("--omit-device-strings", action="store_true")
@@ -3301,6 +3918,14 @@ def main():
     parser.add_argument("--sco-endpoints-as-bulk", action="store_true",
                         help="LOCAL INVALID-PROFILE TEST ONLY: describe active SCO isoch endpoints as Bulk")
     parser.add_argument("--legacy-device-protocol", action="store_true")
+    parser.add_argument("--audio-only", action="store_true",
+                        help="expose only configured audio accessories and capture Core Audio inventory even in quick mode")
+    parser.add_argument("--auto-connect-virtual-peer", action="store_true",
+                        help="after USB/IP import, use IOBluetooth to connect to the synthetic headset, query SDP, and select its Core Audio output if available")
+    parser.add_argument("--auto-connect-output-name", default="Virtual Bluetooth Headset",
+                        help="Core Audio output name for --auto-connect-virtual-peer")
+    parser.add_argument("--probe-a2dp-playback", action="store_true",
+                        help="after the auto-connect helper selects the virtual Core Audio output, play a quiet 3-second tone and record whether AVDTP Start/media traffic follows")
     parser.add_argument("--quick", action="store_true", help="skip slow System Profiler snapshots and use a 3-second recovery window")
     parser.add_argument("--observe-seconds", type=float, default=0.0,
                         help="hold an attached control or capture-first case and sample IORegistry (capture-first also holds the physical controller capture)")
@@ -3320,6 +3945,8 @@ def main():
                         help="do not launch auxiliary IOUSBLib interface probes; isolate the USB/IP client's own attach/configure/teardown path")
     parser.add_argument("--configure-before-snapshot", action="store_true",
                         help="in a control case, send SET_CONFIGURATION immediately after enumeration instead of waiting for diagnostic snapshots")
+    parser.add_argument("--unconfigure-internal-during-capture", action="store_true",
+                        help="temporarily issue SET_CONFIGURATION(0) to the captured built-in Intel controller during capture-first; restore configuration 1 before releasing capture")
     parser.add_argument("--native", action="store_true", help="run one native case on a dedicated test Mac")
     args = parser.parse_args()
     if not args.native:
@@ -3331,6 +3958,12 @@ def main():
         return
     if not (args.case and args.client and args.server):
         parser.error("--native requires --case, --client and --server")
+    if os.geteuid() == 0:
+        parser.error(
+            "Run native matrix cases as the logged-in user from Terminal, without sudo. "
+            "The runner elevates only the capture helper; running the whole harness as root "
+            "can duplicate device capture, change TCC context, and create unreadable reports."
+        )
     row = matrix[args.case]
     row = list(row)
     if args.usb_speed:
@@ -3354,32 +3987,66 @@ def main():
             ("omit_hci_alt1", args.omit_hci_alt1),
             ("sco_endpoints_as_bulk", args.sco_endpoints_as_bulk),
             ("legacy_device_protocol", args.legacy_device_protocol),
+            ("audio_only", args.audio_only),
+            ("auto_connect_virtual_peer", args.auto_connect_virtual_peer),
+            ("auto_connect_output_name", args.auto_connect_output_name if args.auto_connect_virtual_peer else None),
         ) if value is not None and value is not False
     }
+    if args.fcfe_return_parameters:
+        if row[3] != "capture-first" or "internal-product-string" not in args.case:
+            parser.error("--fcfe-return-parameters requires an internal-product-string capture-first case")
+        server_overrides["fcfe_return_parameters"] = args.fcfe_return_parameters
     for key in ("bcd_usb", "bcd_device"):
         if key in server_overrides and not 0 <= server_overrides[key] <= 0xFFFF:
             parser.error(f"--{key.replace('_', '-')} must be between 0 and 65535")
     if args.observe_seconds < 0 or args.observe_interval < 0.25:
         parser.error("--observe-seconds must be non-negative and --observe-interval at least 0.25")
+    if args.auto_connect_virtual_peer:
+        if not args.auto_connect_output_name.strip():
+            parser.error("--auto-connect-output-name must not be empty")
+        if sys.platform != "darwin":
+            parser.error("--auto-connect-virtual-peer is available only on macOS")
+        subprocess.run(["/bin/bash", str(TOOLS / "Build-Bluetooth-Connect.sh")], check=True)
+    if args.probe_a2dp_playback and not args.auto_connect_virtual_peer:
+        parser.error("--probe-a2dp-playback requires --auto-connect-virtual-peer")
+    if args.probe_a2dp_playback and row[3] != "capture-first":
+        parser.error("--probe-a2dp-playback requires a capture-first case so HCI/media traffic is recorded")
     if args.observe_seconds and row[3] not in ("control", "capture-first"):
         parser.error("long observation requires a control or capture-first case")
     if args.observe_seconds and row[3] == "capture-first" and args.observe_seconds > 25:
         parser.error("capture-first observation is limited to 25 seconds for bounded physical-controller downtime")
     if args.restart_bluetoothd_after_capture and row[3] != "capture-first":
         parser.error("--restart-bluetoothd-after-capture requires a capture-first case")
+    if args.unconfigure_internal_during_capture and row[3] != "capture-first":
+        parser.error("--unconfigure-internal-during-capture requires a capture-first case")
     if args.restart_bluetoothd_after_capture_twice and (row[3] != "capture-first" or not args.restart_bluetoothd_after_capture):
         parser.error("--restart-bluetoothd-after-capture-twice requires a capture-first case and --restart-bluetoothd-after-capture")
     if (args.probe_bulk_serialization or args.probe_hci_init_command_matrix) and row[3] != "control":
         parser.error("Bulk/HCI diagnostic probes require a control case; they must not capture the built-in controller")
-    run_case(args.case, row, args.client.resolve(), args.server.resolve(),
-             args.keychain.resolve() if args.keychain else None, args.quick,
-             args.observe_seconds, args.observe_interval,
-             args.restart_bluetoothd_after_capture,
-             args.restart_bluetoothd_after_capture_twice,
-             args.probe_sco_alternates,
-             args.probe_bulk_serialization or args.probe_hci_init_command_matrix,
-             args.probe_hci_init_command_matrix, server_overrides,
-             args.skip_interface_probes, args.configure_before_snapshot)
+    WORK.mkdir(parents=True, exist_ok=True)
+    lock_path = WORK / "native-matrix-run.lock"
+    with lock_path.open("a") as lock_file:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error(
+                "Another native Bluetooth matrix case is already running. "
+                "Wait for it to finish before starting another capture."
+            )
+        try:
+            run_case(args.case, row, args.client.resolve(), args.server.resolve(),
+                     args.keychain.resolve() if args.keychain else None, args.quick,
+                     args.observe_seconds, args.observe_interval,
+                     args.restart_bluetoothd_after_capture,
+                     args.restart_bluetoothd_after_capture_twice,
+                     args.probe_sco_alternates,
+                     args.probe_bulk_serialization or args.probe_hci_init_command_matrix,
+                     args.probe_hci_init_command_matrix, server_overrides,
+                     args.skip_interface_probes, args.configure_before_snapshot,
+                     args.unconfigure_internal_during_capture,
+                     args.probe_a2dp_playback)
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 if __name__ == "__main__":

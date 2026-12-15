@@ -274,6 +274,8 @@ type virtualUSBDevice struct {
 	deferredISOPackets       [][]byte
 	audioQueueDrops          uint64
 	isoQueueDrops            uint64
+	isoInOnce                sync.Once
+	isoOutOnce               sync.Once
 	pending                  map[uint32][]*pendingIN
 	pendingBySeq             map[uint32]*pendingIN
 }
@@ -910,7 +912,7 @@ func (s *usbSession) handleControl(req *submitRequest) error {
 				}
 			}
 			s.device.mu.Unlock()
-			if s.verbose {
+			if s.verbose || iface == 1 {
 				log.Printf("USB SET_INTERFACE seq=%d interface=%d oldAlt=%d requestedAlt=%d status=%d bulkSerialized=%t", req.Basic.SeqNum, iface, oldAlt, alt, status, s.device.isBulkSerialized())
 			}
 			if status == 0 && iface == 1 {
@@ -1051,6 +1053,17 @@ func (s *usbSession) handleSubmit(req *submitRequest) error {
 		log.Printf("USB SUBMIT seq=%d endpoint=0x%02X ep=%d dir=%d len=%d packets=%d flags=0x%08X", req.Basic.SeqNum, usbEndpointAddress(req.Basic), req.Basic.Endpoint, req.Basic.Direction, req.TransferBufferLength, req.NumberOfPackets, req.TransferFlags)
 	}
 	ep := req.Basic.Endpoint
+	if ep == 3 && req.NumberOfPackets > 0 {
+		if req.Basic.Direction == usbipDirIn {
+			s.device.isoInOnce.Do(func() {
+				log.Printf("USB SCO first isochronous IN request packets=%d bytes=%d", req.NumberOfPackets, req.TransferBufferLength)
+			})
+		} else {
+			s.device.isoOutOnce.Do(func() {
+				log.Printf("USB SCO first isochronous OUT request packets=%d bytes=%d", req.NumberOfPackets, req.TransferBufferLength)
+			})
+		}
+	}
 	if req.Basic.Direction > usbipDirIn {
 		return s.submitReply(req, -32, nil, nil, 0)
 	}
@@ -1230,6 +1243,7 @@ type USBIPServer struct {
 	output   string
 	verbose  bool
 	devices  map[string]*virtualUSBDevice
+	onImport func(busid string)
 	mu       sync.Mutex
 	listener net.Listener
 }
@@ -1271,9 +1285,29 @@ func (s *USBIPServer) SetAccessories(accessories []Accessory) {
 	}
 }
 
+// SetOnImport installs an optional callback invoked after a USB/IP device has
+// been imported and reset. It is intended for host-side automation such as
+// starting a native Bluetooth SDP query; it does not alter USB/HCI descriptors.
+func (s *USBIPServer) SetOnImport(callback func(busid string)) {
+	s.onImport = callback
+}
+
+// SetCableCaptureWindow limits diagnostic audio files for the GUI preview.
+func (s *USBIPServer) SetCableCaptureWindow(seconds int) {
+	for _, d := range s.devices {
+		d.hci.captureWindowSeconds = seconds
+	}
+}
+
 func (s *USBIPServer) SetSCOTestTone(enabled bool) {
 	for _, d := range s.devices {
 		d.hci.SetSCOTestTone(enabled)
+	}
+}
+
+func (s *USBIPServer) SetSCOInputTestTone(enabled bool) {
+	for _, d := range s.devices {
+		d.hci.SetSCOInputTestTone(enabled)
 	}
 }
 
@@ -1318,7 +1352,7 @@ func (s *USBIPServer) Run() error {
 		}
 		s.mu.Unlock()
 	}()
-	log.Printf("USB/IP 1.1.1 listening on %s", s.listen)
+	log.Printf("USB/IP 1.1.1 listening on %s", ln.Addr().String())
 	log.Printf("Exportable devices: 1-1 and 1-2")
 	log.Printf("Attach 1-1 and pair the enabled virtual accessories in Windows Bluetooth Settings.")
 	for {
@@ -1427,6 +1461,9 @@ func (s *USBIPServer) handleConn(c net.Conn) {
 			return
 		}
 		log.Printf("%s imported by %s", busid, c.RemoteAddr())
+		if s.onImport != nil {
+			go s.onImport(busid)
+		}
 		sess := &usbSession{conn: c, r: r, device: d, verbose: s.verbose}
 		if err := sess.run(); err != nil && !errors.Is(err, io.EOF) {
 			log.Printf("%s session ended: %v", busid, err)

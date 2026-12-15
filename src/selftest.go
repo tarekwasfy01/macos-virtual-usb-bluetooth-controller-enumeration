@@ -72,7 +72,8 @@ func runSelfTest() error {
 		return fmt.Errorf("A2DP record contains wrong service UUIDs")
 	}
 
-	// Combined query for Hands-Free attributes.
+	// The virtual accessory is the Hands-Free unit; macOS is the Audio
+	// Gateway. Search and validate the advertised HF service UUID.
 	ssaParams := append(deSeq(deUUID16(0x111E)), 0x02, 0x00)
 	ssaParams = append(ssaParams, deSeq(deUint32(0x0000FFFF))...)
 	ssaParams = append(ssaParams, 0)
@@ -86,8 +87,8 @@ func runSelfTest() error {
 	}
 	uuids = make(map[uint16]bool)
 	collectUUID16(ssaResp[7:7+ssaBytes], &uuids)
-	if !uuids[0x111E] || !uuids[0x0003] || uuids[0x110B] {
-		return fmt.Errorf("HFP record contains wrong service UUIDs")
+	if !uuids[0x111E] || uuids[0x111F] || !uuids[0x0003] || uuids[0x110B] {
+		return fmt.Errorf("HFP Hands-Free record contains wrong service UUIDs")
 	}
 
 	events := make(chan []byte, 8)

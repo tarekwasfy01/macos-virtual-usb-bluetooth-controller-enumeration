@@ -169,7 +169,7 @@ func TestCurrentIACLAPReadWriteAndValidation(t *testing.T) {
 
 	for _, command := range [][]byte{
 		{0x3A, 0x0C, 1, 0},                         // zero IACs
-		{0x3A, 0x0C, 1, 0x41},                     // count beyond HCI maximum
+		{0x3A, 0x0C, 1, 0x41},                      // count beyond HCI maximum
 		{0x3A, 0x0C, 4, 1, 0x00, 0x00, 0x00},       // invalid LAP
 		{0x3A, 0x0C, 4, 1, 0x33, 0x8B, 0x9E, 0x00}, // mismatched count
 	} {
@@ -283,8 +283,8 @@ func TestHostFlowControlBufferAndCompletedPacketCommands(t *testing.T) {
 		t.Fatalf("Host Buffer Size state=%+v, want %+v", h.hostBufferSize, wantBuffer)
 	}
 	for _, params := range [][]byte{
-		{0, 0, 0x40, 8, 0, 0, 0}, // ACL packet size cannot be zero
-		{0x00, 0x02, 0, 8, 0, 0, 0}, // synchronous packet size cannot be zero
+		{0, 0, 0x40, 8, 0, 0, 0},       // ACL packet size cannot be zero
+		{0x00, 0x02, 0, 8, 0, 0, 0},    // synchronous packet size cannot be zero
 		{0x00, 0x02, 0x40, 0, 0, 0, 0}, // ACL packet count cannot be zero
 	} {
 		cmd := append([]byte{0x33, 0x0C, 7}, params...)
@@ -341,9 +341,9 @@ func TestLinkSupervisionTimeoutIsPerConnection(t *testing.T) {
 		command []byte
 		status  byte
 	}{
-		{[]byte{0x37, 0x0C, 4, 0x0B, 0, 0x00, 0x01}, 0x11}, // unsupported short timeout
+		{[]byte{0x37, 0x0C, 4, 0x0B, 0, 0x00, 0x01}, 0x11},    // unsupported short timeout
 		{[]byte{0x37, 0x0C, 4, 0x00, 0x0F, 0x00, 0x7D}, 0x12}, // reserved handle
-		{[]byte{0x37, 0x0C, 4, 0x0C, 0, 0x00, 0x7D}, 0x02}, // no such connection
+		{[]byte{0x37, 0x0C, 4, 0x0C, 0, 0x00, 0x7D}, 0x02},    // no such connection
 	} {
 		h.HandleCommand(tc.command)
 		if got := events[len(events)-1]; len(got) != 8 || got[0] != 0x0E || got[5] != tc.status {
@@ -378,9 +378,9 @@ func TestAutomaticFlushTimeoutIsPerConnection(t *testing.T) {
 		command []byte
 		status  byte
 	}{
-		{[]byte{0x28, 0x0C, 4, 0x0B, 0, 1, 0}, 0x11},   // below mandatory range
-		{[]byte{0x28, 0x0C, 4, 0x0B, 0, 0, 8}, 0x12},   // above legal range
-		{[]byte{0x28, 0x0C, 4, 0x0C, 0, 0, 2}, 0x02},   // unknown connection
+		{[]byte{0x28, 0x0C, 4, 0x0B, 0, 1, 0}, 0x11},    // below mandatory range
+		{[]byte{0x28, 0x0C, 4, 0x0B, 0, 0, 8}, 0x12},    // above legal range
+		{[]byte{0x28, 0x0C, 4, 0x0C, 0, 0, 2}, 0x02},    // unknown connection
 		{[]byte{0x28, 0x0C, 4, 0x00, 0x0F, 0, 2}, 0x12}, // reserved handle
 	} {
 		h.HandleCommand(tc.command)
@@ -401,11 +401,11 @@ func TestClassicConnectionStatusCommandsValidateAndReturnState(t *testing.T) {
 		command []byte
 		status  byte
 	}{
-		{[]byte{0x01, 0x14, 2, 0x0B, 0}, 0x02}, // failed-contact counter
-		{[]byte{0x02, 0x14, 2, 0x0B, 0}, 0x02}, // reset failed-contact counter
-		{[]byte{0x03, 0x14, 2, 0x0B, 0}, 0x02}, // link quality
-		{[]byte{0x05, 0x14, 2, 0x0B, 0}, 0x02}, // RSSI
-		{[]byte{0x06, 0x14, 2, 0x0B, 0}, 0x02}, // AFH map
+		{[]byte{0x01, 0x14, 2, 0x0B, 0}, 0x02},    // failed-contact counter
+		{[]byte{0x02, 0x14, 2, 0x0B, 0}, 0x02},    // reset failed-contact counter
+		{[]byte{0x03, 0x14, 2, 0x0B, 0}, 0x02},    // link quality
+		{[]byte{0x05, 0x14, 2, 0x0B, 0}, 0x02},    // RSSI
+		{[]byte{0x06, 0x14, 2, 0x0B, 0}, 0x02},    // AFH map
 		{[]byte{0x07, 0x14, 3, 0x0B, 0, 1}, 0x02}, // connection clock
 	}
 	for _, tc := range unknown {
@@ -453,6 +453,53 @@ func TestClassicConnectionStatusCommandsValidateAndReturnState(t *testing.T) {
 	}
 }
 
+func TestLinkPolicySettingsRoundTripForActiveACLConnection(t *testing.T) {
+	var events [][]byte
+	h := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
+		func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+	h.connections[0x000B] = &BTConnection{Handle: 0x000B}
+
+	// The observed host writes Sniff mode (bit 2) for connection 0x000B.
+	h.HandleCommand([]byte{0x0D, 0x08, 0x04, 0x0B, 0x00, 0x04, 0x00})
+	wantWrite := []byte{0x0E, 0x06, 0x01, 0x0D, 0x08, 0x00, 0x0B, 0x00}
+	if got := events[len(events)-1]; !bytes.Equal(got, wantWrite) {
+		t.Fatalf("Write Link Policy Settings response = % X, want % X", got, wantWrite)
+	}
+	if got := h.connections[0x000B].LinkPolicySettings; got != 0x0004 {
+		t.Fatalf("stored link policy = 0x%04X, want Sniff bit 0x0004", got)
+	}
+
+	h.HandleCommand([]byte{0x0C, 0x08, 0x02, 0x0B, 0x00})
+	wantRead := []byte{0x0E, 0x08, 0x01, 0x0C, 0x08, 0x00, 0x0B, 0x00, 0x04, 0x00}
+	if got := events[len(events)-1]; !bytes.Equal(got, wantRead) {
+		t.Fatalf("Read Link Policy Settings response = % X, want % X", got, wantRead)
+	}
+}
+
+func TestLinkPolicySettingsRejectInvalidParametersAndUnknownHandle(t *testing.T) {
+	var events [][]byte
+	h := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
+		func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+	h.connections[0x000B] = &BTConnection{Handle: 0x000B}
+
+	// Reserved policy bit 3 is invalid (Invalid HCI Command Parameters).
+	h.HandleCommand([]byte{0x0D, 0x08, 0x04, 0x0B, 0x00, 0x08, 0x00})
+	wantInvalid := []byte{0x0E, 0x06, 0x01, 0x0D, 0x08, 0x12, 0x0B, 0x00}
+	if got := events[len(events)-1]; !bytes.Equal(got, wantInvalid) {
+		t.Fatalf("invalid link policy response = % X, want % X", got, wantInvalid)
+	}
+	if got := h.connections[0x000B].LinkPolicySettings; got != 0 {
+		t.Fatalf("invalid write mutated link policy to 0x%04X", got)
+	}
+
+	// A syntactically valid handle with no live ACL connection is rejected.
+	h.HandleCommand([]byte{0x0D, 0x08, 0x04, 0x0C, 0x00, 0x04, 0x00})
+	wantUnknown := []byte{0x0E, 0x06, 0x01, 0x0D, 0x08, 0x02, 0x0C, 0x00}
+	if got := events[len(events)-1]; !bytes.Equal(got, wantUnknown) {
+		t.Fatalf("unknown-connection response = % X, want % X", got, wantUnknown)
+	}
+}
+
 func TestUnimplementedHCICommandsDoNotReportSuccess(t *testing.T) {
 	var events [][]byte
 	h := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
@@ -463,7 +510,7 @@ func TestUnimplementedHCICommandsDoNotReportSuccess(t *testing.T) {
 		eventCode  byte
 		statusByte int
 	}{
-		{"local OOB is unsupported", []byte{0x5B, 0x0C, 0}, 0x0E, 5},
+		{"local OOB is unsupported", []byte{0x57, 0x0C, 0}, 0x0E, 5},
 		{"link policy is unsupported", []byte{0x01, 0x08, 0}, 0x0F, 2},
 		{"LE command is unsupported", []byte{0x60, 0x20, 0}, 0x0E, 5}, // LE Read Buffer Size V2.
 		{"codec capability query is unsupported", []byte{0x7B, 0x0C, 0}, 0x0E, 5},

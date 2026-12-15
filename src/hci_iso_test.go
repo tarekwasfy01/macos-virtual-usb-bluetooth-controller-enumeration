@@ -405,6 +405,50 @@ func TestLEScanReportsConfiguredAccessoriesAsSyntheticAdvertisements(t *testing.
 	}
 }
 
+func TestLEExtendedScanReportsConfiguredAccessories(t *testing.T) {
+	accessory := NewAccessory("12:34:56:78:9A:BC", "Extended Headset", 0)
+	events := make(chan []byte, 8)
+	h := NewHCIController("02:00:00:BA:00:11", "LE Extended Scan", t.TempDir(), false, []Accessory{accessory},
+		func(p []byte) { events <- append([]byte(nil), p...) }, nil, nil)
+	h.SetIntelTestProfile(true)
+	enableLEMetaEventsForTest(h)
+	h.mu.Lock()
+	h.leEventMask[1] |= 1 << 4 // LE Extended Advertising Report (subevent 0x0D).
+	h.mu.Unlock()
+
+	// Own_Address_Type=1, Filter_Policy=0, LE 1M PHY, interval/window 0x0060/0x0030.
+	issueHCICmd(h, 0x2041, []byte{1, 0, 1, 0x60, 0, 0x30, 0, 0})
+	if response := <-events; response[0] != 0x0E || response[5] != 0 {
+		t.Fatalf("LE Set Extended Scan Parameters response = % X", response)
+	}
+	issueHCICmd(h, 0x2042, []byte{1, 1, 0, 0, 0, 0})
+	if response := <-events; response[0] != 0x0E || response[5] != 0 {
+		t.Fatalf("LE Set Extended Scan Enable response = % X", response)
+	}
+
+	report := <-events
+	if report[0] != 0x3E || report[2] != 0x0D || report[3] != 1 {
+		t.Fatalf("LE Extended Advertising Report header = % X", report)
+	}
+	if got := binary.LittleEndian.Uint16(report[4:6]); got != 0x0013 {
+		t.Fatalf("extended report event properties=%04X, want connectable/scannable legacy report 0013", got)
+	}
+	if report[6] != 0 || !bytes.Equal(report[7:13], accessory.AddressLE[:]) || report[13] != 1 || report[14] != 0 {
+		t.Fatalf("extended report peer/PHY fields = % X", report[6:15])
+	}
+	if report[15] != 0xFF || report[16] != 0x7F || report[17] != 0xD8 || report[20] != 0xFF {
+		t.Fatalf("extended report SID/power/RSSI/direct-address fields = % X", report[15:21])
+	}
+	dataLength := int(report[27])
+	if len(report) != 28+dataLength || !bytes.Contains(report[28:], []byte("Extended Headset")) {
+		t.Fatalf("extended report data length/name invalid: len=%d dataLength=%d report=% X", len(report), dataLength, report)
+	}
+	issueHCICmd(h, 0x2042, []byte{0, 0, 0, 0, 0, 0})
+	if response := <-events; response[0] != 0x0E || response[5] != 0 || h.leExtendedScanEnabled {
+		t.Fatalf("LE Set Extended Scan Disable response/state = % X / %t", response, h.leExtendedScanEnabled)
+	}
+}
+
 func issueHCICmd(h *HCIController, opcode uint16, params []byte) {
 	packet := []byte{byte(opcode), byte(opcode >> 8), byte(len(params))}
 	packet = append(packet, params...)

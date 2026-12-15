@@ -112,6 +112,37 @@ def main(prefix):
     transport_1205_count = sum("status=1205" in line or "STATUS 1205" in line for line in lines)
     print(f"BLUETOOTHD_DEVICE_OPEN={device_open_count}")
     print(f"BLUETOOTHD_STATUS_1205_LOG_RECORDS={transport_1205_count}")
+    # 1205 is OI_HCITRANS_IO_ERROR, a transport-layer result. In a capture /
+    # reattach run it may mean the physical controller was temporarily
+    # unavailable, not that a virtual controller returned a bad HCI response.
+    # Split by lifecycle markers so the headline total is not misread as an
+    # HCI-command response failure.
+    removed_index = next((i for i, line in enumerate(lines)
+                          if "Bluetooth device removed" in line), None)
+    reopened_index = (next((i for i in range(removed_index + 1, len(lines))
+                            if "[BTDeviceOpen] called" in lines[i]), None)
+                      if removed_index is not None else None)
+    if removed_index is not None and reopened_index is not None:
+        before_remove = sum(
+            "status=1205" in line or "STATUS 1205" in line
+            for line in lines[:removed_index]
+        )
+        removal_to_reopen = sum(
+            "status=1205" in line or "STATUS 1205" in line
+            for line in lines[removed_index + 1:reopened_index]
+        )
+        after_reopen = sum(
+            "status=1205" in line or "STATUS 1205" in line
+            for line in lines[reopened_index + 1:]
+        )
+        print("BLUETOOTHD_STATUS_1205_PHASES="
+              f"before-remove:{before_remove},"
+              f"removed-to-next-open:{removal_to_reopen},"
+              f"after-next-open:{after_reopen} "
+              "(OI_HCITRANS_IO_ERROR; lifecycle correlation, not HCI reply attribution)")
+    else:
+        print("BLUETOOTHD_STATUS_1205_PHASES=unavailable "
+              "(requires Bluetooth device removed and subsequent BTDeviceOpen markers)")
     for event in EVENTS:
         matching = [line for line in lines if f"[{event}] called" in line]
         print(f"LIFECYCLE_{event.upper()}={len(matching)}")

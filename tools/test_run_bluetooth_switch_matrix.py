@@ -21,6 +21,38 @@ ANALYZER_SPEC.loader.exec_module(ANALYZER)
 
 
 class USBSubmitSummaryTests(unittest.TestCase):
+    def test_a2dp_playback_probe_waits_for_selected_virtual_output(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            folder = Path(temp_dir)
+            server_log = folder / "server.log"
+            server_log.write_text(
+                "COREAUDIO selected output=Virtual Bluetooth Headset\n"
+                "AVDTP[Virtual Bluetooth Headset] command signal=0x07 len=1\n"
+            )
+            completed = subprocess.CompletedProcess(
+                ["/usr/bin/afplay"], 0, stdout="", stderr="",
+            )
+            with patch.object(MATRIX.subprocess, "run", return_value=completed) as play:
+                result = MATRIX.run_a2dp_playback_probe(
+                    folder, server_log, "Virtual Bluetooth Headset",
+                    type("Capture", (), {"poll": lambda self: None})(),
+                )
+            play.assert_called_once()
+            self.assertTrue(result["selection_marker_seen"])
+            self.assertTrue(result["played"])
+            self.assertTrue(result["media_start_signal_seen"])
+            self.assertTrue((folder / "a2dp-playback-probe.wav").is_file())
+
+    def test_sanitized_builtin_descriptor_reference_is_loaded(self):
+        reference = MATRIX.captured_intel_usb_descriptor_reference()
+        self.assertEqual(len(reference["device"]), 18)
+        self.assertEqual(len(reference["configuration"]), 200)
+        self.assertEqual(len(reference["bos"]), 12)
+        self.assertEqual(
+            MATRIX.captured_intel_configuration_sha256(),
+            "5614bb85b0353fc3be66d445669715e7813fdf580c9d294d59dc4648a552a279",
+        )
+
     def test_intel_firmware_configuration_matches_named_virtual_usb_node(self):
         log = "\n".join([
             "Bluetooth USB Host Controller@80100000: "
@@ -136,6 +168,29 @@ class USBSubmitSummaryTests(unittest.TestCase):
         self.assertEqual(row[4], "explicit")
         self.assertFalse(row[6])
 
+    def test_generic_auto_enumeration_matrix_includes_intel_hci_response_ab(self):
+        cases = dict(MATRIX.cases())
+        no_string = cases["generic-cafe-auto-enumeration-intel-hci-no-product-string-capture-first-hold-20s"]
+        internal_name = cases["generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s"]
+        self.assertEqual(no_string[0], "intel-reference-generic-intel-hci")
+        self.assertEqual(internal_name[0], "intel-reference-generic-product-name-intel-hci")
+        for row in (no_string, internal_name):
+            self.assertEqual(row[3:5], ("capture-first", "automatic"))
+            self.assertFalse(row[6])
+
+    def test_native_broadcom_alias_matrix_has_distinct_documented_ids(self):
+        cases = dict(MATRIX.cases())
+        expected = {
+            "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s": "broadcom",
+            "native-usb-broadcom-id-only-asus-bt400-0b05-17cb-capture-first-hold-20s": "broadcom-asus-bt400",
+            "native-usb-broadcom-id-only-bcm20702-module-0a5c-6417-capture-first-hold-20s": "broadcom-module-6417",
+            "native-usb-broadcom-id-only-bcm2070-0a5c-217d-capture-first-hold-20s": "broadcom-bcm2070-217d",
+        }
+        for name, profile in expected.items():
+            self.assertEqual(cases[name][0], profile)
+            self.assertTrue(cases[name][6])
+            self.assertEqual(cases[name][3:5], ("capture-first", "automatic"))
+
     def test_generic_intel_internal_product_name_case_changes_single_descriptor_field(self):
         cases = dict(MATRIX.cases())
         baseline = cases[
@@ -147,6 +202,31 @@ class USBSubmitSummaryTests(unittest.TestCase):
         self.assertEqual(baseline[1:], product_name[1:])
         self.assertEqual(baseline[0], "intel-reference-generic")
         self.assertEqual(product_name[0], "intel-reference-generic-product-name")
+
+    def test_generic_hci_external_product_name_ab_uses_same_runtime_settings(self):
+        cases = dict(MATRIX.cases())
+        internal_name = cases[
+            "generic-cafe-auto-enumeration-internal-product-string-capture-first-hold-20s"
+        ]
+        external_name = cases[
+            "generic-cafe-auto-enumeration-external-product-string-generic-hci-capture-first-hold-20s"
+        ]
+        external_name_restart = cases[
+            "generic-cafe-auto-enumeration-external-product-string-generic-hci-capture-first-restart-hold-20s"
+        ]
+        internal_name_restart = cases[
+            "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s"
+        ]
+        self.assertEqual(internal_name[1:], external_name[1:])
+        self.assertEqual(internal_name[0], "intel-reference-generic-product-name")
+        self.assertEqual(external_name[0], "intel-reference-generic-external-product-name")
+        self.assertEqual(external_name[3:5], ("capture-first", "automatic"))
+        self.assertFalse(external_name[6])
+        self.assertEqual(external_name_restart[:6], external_name[:6])
+        self.assertFalse(external_name_restart[6])
+        self.assertEqual(internal_name_restart[1:], external_name_restart[1:])
+        self.assertEqual(internal_name_restart[0], "intel-reference-generic-product-name")
+        self.assertFalse(internal_name_restart[6])
 
     def test_product_string_parser_decodes_utf16le_get_descriptor_response(self):
         # USB string descriptor: bLength, STRING type, UTF-16LE payload.
@@ -213,6 +293,52 @@ class USBSubmitSummaryTests(unittest.TestCase):
         ]
         self.assertEqual(MATRIX.hci_interrupt_event_packet_count(lines), 2)
         self.assertEqual(ANALYZER.hci_interrupt_event_packet_count(lines), 2)
+
+    def test_supported_command_observation_includes_init_command_bits(self):
+        result = MATRIX.parse_hci_supported_command_observations(
+            "HCI SUPPORTED COMMANDS TX set_event_mask=true "
+            "set_event_mask_page2=true le_set_event_mask=true "
+            "write_simple_pairing_mode=true write_le_host_support=true "
+            "le_read_maximum_data_length=true le_read_buffer_size_v2=true "
+            "read_erroneous_data_reporting=true write_erroneous_data_reporting=true"
+        )
+        self.assertEqual(result["response_count"], 1)
+        self.assertTrue(result["set_event_mask"])
+        self.assertTrue(result["set_event_mask_page2"])
+        self.assertTrue(result["le_set_event_mask"])
+        self.assertTrue(result["write_simple_pairing_mode"])
+        self.assertTrue(result["write_le_host_support"])
+        self.assertTrue(result["le_read_maximum_data_length"])
+        self.assertTrue(result["le_read_buffer_size_v2"])
+        self.assertTrue(result["read_erroneous_data_reporting"])
+        self.assertTrue(result["write_erroneous_data_reporting"])
+
+    def test_intel_init_progress_pairs_device_side_commands_and_completions(self):
+        result = MATRIX.parse_intel_init_exchange_progress("\n".join([
+            "2026/12/14 21:13:19.100 HCI COMMAND RX opcode=0x0C6D len=2 packet=6D 0C 02 01 01",
+            "2026/12/14 21:13:19.101 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 6D 0C 00",
+            "2026/12/14 21:13:19.102 HCI COMMAND RX opcode=0x2060 len=0 packet=60 20 00",
+            "2026/12/14 21:13:19.103 HCI TX type=0x04 endpoint=0x81 mode=legacy len=12 packet=0E 0A 01 60 20 00 FB 00 03 F8 00 08",
+            "2026/12/14 21:13:19.104 HCI COMMAND RX opcode=0x202F len=0 packet=2F 20 00",
+            "2026/12/14 21:13:19.105 HCI TX type=0x04 endpoint=0x81 mode=legacy len=14 packet=0E 0C 01 2F 20 00 FB 00 90 0A FB 00 90 0A",
+            "2026/12/14 21:13:19.106 HCI COMMAND RX opcode=0x0C5B len=1 packet=5B 0C 01 01",
+            "2026/12/14 21:13:19.107 HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 5B 0C 00",
+        ]))
+        self.assertEqual(result["0x0C6D"]["command_count"], 1)
+        self.assertEqual(result["0x0C6D"]["command_completes"][0]["status"], 0)
+        self.assertTrue(result["0x0C6D"]["all_completions_successful"])
+        self.assertEqual(result["0x2060"]["command_completes"][0]["event"],
+                         "0E 0A 01 60 20 00 FB 00 03 F8 00 08")
+        self.assertEqual(result["0x202F"]["command_completes"][0]["status"], 0)
+        self.assertTrue(result["0x0C5B"]["all_completions_successful"])
+
+    def test_intel_init_progress_does_not_claim_success_without_completion(self):
+        result = MATRIX.parse_intel_init_exchange_progress(
+            "2026/12/14 21:13:19.100 HCI COMMAND RX opcode=0x0C6D len=2 packet=6D 0C 02 01 01"
+        )
+        self.assertEqual(result["0x0C6D"]["command_count"], 1)
+        self.assertEqual(result["0x0C6D"]["command_complete_count"], 0)
+        self.assertIsNone(result["0x0C6D"]["all_completions_successful"])
 
     def test_deferred_no_worker_endpoint_acknowledgements_are_counted(self):
         attach = "\n".join([
@@ -546,6 +672,8 @@ class USBSubmitSummaryTests(unittest.TestCase):
             ["ps"], 0, stdout="/Applications/ChatGPT.app/Contents/MacOS/ChatGPT\n", stderr="",
         )
         details = MATRIX.collect_exclusive_open_details([
+            "2026-12-14 15:06:55.708 E kernel[0:25f9] [com.apple.usb:all] "
+            "Google Chrome@(null): AppleUSBHostUserClient::openGated: "
             "failed to open Virtual Bluetooth Device Radio A@80100000: provider "
             "is already opened for exclusive access by pid 2045, ChatGPT",
         ])
@@ -553,6 +681,7 @@ class USBSubmitSummaryTests(unittest.TestCase):
         self.assertEqual(details[0]["location_id"], "0x80100000")
         self.assertEqual(details[0]["pid"], 2045)
         self.assertEqual(details[0]["kernel_process_name"], "ChatGPT")
+        self.assertEqual(details[0]["requesting_process_name"], "Google Chrome")
         self.assertEqual(
             details[0]["live_process_name"],
             "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
@@ -871,6 +1000,16 @@ class USBSubmitSummaryTests(unittest.TestCase):
     def test_empty_trace_counts_zero(self):
         summary = MATRIX.summarize_usb_submits([])
         self.assertTrue(all(value == 0 for value in summary.values()))
+
+    def test_hci_event_observations_counts_extended_advertising_reports(self):
+        observations = MATRIX.hci_interrupt_event_observations([
+            "HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=3E 04 0D 01 13 00",
+            "HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=0E 04 01 42 20 00",
+            "HCI TX type=0x04 endpoint=0x81 mode=legacy len=6 packet=3E 04 0D 01 13 00",
+        ])
+        self.assertEqual(observations["event_code_counts"], {"0x3E": 2, "0x0E": 1})
+        self.assertEqual(observations["le_meta_subevent_counts"], {"0x0D": 2})
+        self.assertEqual(observations["le_extended_advertising_report_count"], 2)
 
     def test_attach_analyzer_uses_usbip_endpoint_number_and_direction(self):
         log_lines = [

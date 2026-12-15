@@ -132,16 +132,40 @@ func decodeSCOPCM(payload []byte, voiceSetting uint16) ([]int16, error) {
 }
 
 type scoWAVCapture struct {
-	file     *os.File
-	dataSize uint32
+	file        *os.File
+	dataSize    uint32
+	windowBytes uint32
 }
 
 func newSCOWAVCapture(output string, deviceIndex int) (*scoWAVCapture, error) {
-	dir := filepath.Join(output, fmt.Sprintf("Cable-%d", deviceIndex))
+	return newSCOWAVCaptureAt(filepath.Join(output, fmt.Sprintf("Cable-%d", deviceIndex)))
+}
+
+func newSCOWAVCaptureForAccessory(output string, accessory Accessory) (*scoWAVCapture, error) {
+	return newSCOWAVCaptureNamedForAccessory(output, accessory, scoWAVName)
+}
+
+func newSCOWAVCaptureNamedForAccessory(output string, accessory Accessory, name string) (*scoWAVCapture, error) {
+	dir := accessoryAudioDir(output, accessory)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, scoWAVName), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	capture, err := newSCOWAVCaptureAtNamed(dir, name)
+	if err == nil && accessory.CaptureWindowSeconds > 0 {
+		capture.windowBytes = uint32(scoPCMRate * 2 * accessory.CaptureWindowSeconds)
+	}
+	return capture, err
+}
+
+func newSCOWAVCaptureAt(dir string) (*scoWAVCapture, error) {
+	return newSCOWAVCaptureAtNamed(dir, scoWAVName)
+}
+
+func newSCOWAVCaptureAtNamed(dir, name string) (*scoWAVCapture, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +191,19 @@ func (w *scoWAVCapture) write(pcm []int16) error {
 	if w == nil || w.file == nil || len(pcm) == 0 {
 		return nil
 	}
+	if w.windowBytes > 0 && uint64(len(pcm))*2 > uint64(w.windowBytes) {
+		pcm = pcm[len(pcm)-int(w.windowBytes/2):]
+	}
 	byteCount := uint64(len(pcm)) * 2
+	if w.windowBytes > 0 && uint64(w.dataSize)+byteCount > uint64(w.windowBytes) {
+		if err := w.file.Truncate(44); err != nil {
+			return err
+		}
+		if _, err := w.file.Seek(44, 0); err != nil {
+			return err
+		}
+		w.dataSize = 0
+	}
 	if byteCount > uint64(^uint32(0)-w.dataSize) {
 		return fmt.Errorf("SCO WAV capture exceeds the RIFF 4-GiB limit")
 	}

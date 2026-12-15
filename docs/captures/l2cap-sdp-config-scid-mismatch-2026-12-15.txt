@@ -1,0 +1,33 @@
+Sanitized capture note: L2CAP/SDP channel setup
+Date: 2026-12-15 00:47 local
+Source: server.log from run 7jpj3puj
+Address and host-private identifiers omitted. No HCI/USB attach changes in this trace.
+
+The host had already established the BR/EDR ACL link and queried L2CAP
+information. It then tried to open the SDP PSM (0x0001) twice.
+
+Attempt 1 (host CID 0x0108, emulator CID 0x0040):
+
+  Host -> emulator: Connection Request, PSM=0x0001, SCID=0x0108
+  Emulator -> host: Connection Response, DCID=0x0040, SCID=0x0108, success
+  Emulator -> host: Configuration Request, DCID=0x0108, no options
+  Host -> emulator: Configuration Request, DCID=0x0040, MTU=0x0100
+  Emulator -> host: Configuration Response, SCID=0x0040, success
+  Host -> emulator: Configuration Response, SCID=0x0040, success, MTU=0x02A0
+  Host -> emulator: no SDP request observed
+  Host -> emulator: Disconnection Request about 9.94 seconds later
+
+The marked defect is the emulator's Configuration Response to the host's
+Configuration Request: its SCID was 0x0040, but that response goes to the
+host, so SCID must be the host's endpoint CID 0x0108. The emulator's
+Configuration Response to the emulator-originated request correctly uses
+the emulator's local CID 0x0040.
+
+Attempt 2 used emulator CID 0x0041 with the same host CID and showed the same
+SCID mismatch. It also ended without an SDP PDU. Thus this capture does not
+contain a real SDP service query or response, and it cannot yet validate the
+advertised A2DP or HFP records.
+
+Current source correction: answer peer Configuration Requests with SCID equal
+to L2CAPChannel.HostCID, keep outgoing request DCID equal to HostCID, and only
+mark a channel open after both directions finish configuration.

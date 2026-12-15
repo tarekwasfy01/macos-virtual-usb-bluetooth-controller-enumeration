@@ -1,5 +1,12 @@
 # Third-party notices
 
-The project is under the BSD 2-Clause license in the repository root. Bundled Google libsbc source is under Apache-2.0; its license is in `libsbc-Apache-2.0.txt`. usbip-win2 notice from the source project is in `usbip-win2-BSD-2-Clause.txt`.
+Original project code is licensed under the BSD 2-Clause License in the
+repository root. These third-party components keep their own licenses:
 
-The code tree contains the project’s existing Bluetooth HCI and USB/IP implementation. Review all dependency notices before redistribution. No upstream VirtualBT source is included.
+| Component | Location | License |
+| --- | --- | --- |
+| Google libsbc source and the derived SBC decoder | `third_party/libsbc/`, `src/sbcdecode/` | Apache-2.0 (`libsbc-Apache-2.0.txt`) |
+| usbip-win2-derived USB/IP Windows components | `src/embedded_drivers/` and Windows support files | BSD-2-Clause (`usbip-win2-BSD-2-Clause.txt`) |
+
+Do not replace or remove upstream copyright and license notices when modifying
+or redistributing these components. No upstream VirtualBT source is included.

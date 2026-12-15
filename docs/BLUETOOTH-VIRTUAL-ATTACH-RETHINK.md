@@ -1194,7 +1194,7 @@ temporary device-level open cannot be conflated with a Bluetooth HCI attach.
 The saved System Profiler snapshot reports the built-in controller address as
 `[REDACTED-BDADDR]` and firmware label `v13719 c13719`. The emulator's
 Intel-only `Read BD_ADDR` response now reports that address in HCI little-endian
-byte order (`63 EC C2 AA B3 FC`) instead of the generic test address. This is
+byte order (redacted) in that historical build. This was
 an identity-clone assumption based on host metadata, not a byte-for-byte
 captured HCI reply; the reference JSON records that distinction. Firmware
 version remains metadata only because no matching HCI version response was
@@ -1511,10 +1511,17 @@ the next run can test whether its observed USB user client affects progression.
 The earlier temporary-keychain `errSecInternalComponent` was isolated with a
 throwaway signing probe: importing the development identity and explicitly
 passing that keychain to `codesign --keychain` successfully signed and verified
-a disposable copy of the diagnostic app. The matrix runner now passes its
-temporary keychain explicitly for both executable and app-bundle signing,
-avoiding reliance on keychain search-list resolution. The probe removed its
-temporary keychain and app copy after verification.
+a disposable copy of the diagnostic app. The 2026-12-14 attach rerun showed the
+error had returned in `Run-Intel-Clone-Attach-Once.command`. That wrapper had
+authorized the imported key for `apple-tool:` and `apple:` but omitted the
+`codesign:` key partition used by the other local signing scripts. It now grants
+`apple-tool:,apple:,codesign:` and prints a stage label before signing. The
+launcher now asks the user to enter and confirm the temporary keychain
+password locally without echoing or logging it, so the owner can choose and
+retain the password. The first retry still failed in `codesign`; the launcher
+now also temporarily prepends its keychain to the user's search list, matching
+the known-good matrix workflow, then restores the exact prior list during
+cleanup. The fix is syntax-checked but needs a live rerun on the iMac.
 
 ## 2026-12-12 02:02: Intel-identity clone, bulk-alt, 20-second capture hold
 
@@ -2335,3 +2342,264 @@ descriptors, product string, timing, and no-probe setup. Then compare
 `BTDeviceOpen` by location and packet opcodes. The firmware-location parser
 fix is covered by a regression test; the saved run's original JSON remains an
 immutable record of the pre-fix analysis.
+
+### 2026-12-13 23:21: Exact Intel VID/PID clone, capture-first, 20-second hold
+
+Run folder: `.mac-toolchain/bluetooth-adoption-matrix/intel-8087-0032-clone-capture-first-no-restart-hold-20s.n5y67tga`.
+The signed client built and the physical Intel capture helper opened successfully.
+The virtual `8087:0032` device enumerated at UserHCI, selected configuration 1,
+and `bluetoothd` logged `DeviceFoundCB`, `RegisterBTDevice`, and one
+`BTDeviceCreate` for the candidate. The virtual node had no attributed
+`bluetoothd` open/owner, no `BTDeviceOpen`, and no standard HCI Reset.
+
+The USB/IP server received `FC05 FF` and `FC52 87 0C 00 00 00 00 00 00`
+through EP0 and returned Command Complete events through interrupt-IN `0x81`.
+The loaded `IntelBluetoothFirmware` extension selected configuration 1 for the
+virtual clone. Because USB/IP has no process identity, these packets remain
+unattributed at the packet level; provider selection plus the matching vendor
+commands make the firmware extension the leading source, not a proven
+`bluetoothd` HCI transcript. The synthetic `FC05` reply is not validated
+against a capture from the built-in controller.
+
+At 23:21:39.524 the original daemon logged `DeviceRequestAsync Error`,
+`reason=1205`, followed by `USBDeviceReEnumerate() returned 0xE00002C0`
+(`kIOReturnNoDevice`). The log does not identify which USB service/object the
+async request targeted, so this is not yet a diagnosis of a malformed FC05
+response or of the virtual node specifically. After the daemon restarted, its
+attempts to open the *physical* controller failed because the capture helper
+still held that device exclusively. Keep these two facts separate: the
+physical exclusive-open conflict is proven; the target and cause of the earlier
+`DeviceRequestAsync` failure are not.
+
+The client closed its USB/IP attach cleanly at 23:21:49.485. Immediately after
+that shutdown, `AppleUSBUserHCI` logged a terminated exception followed by an
+unrecoverable controller shutdown. This associates the exception with client
+teardown timing, not with the earlier Bluetooth daemon error. It remains a
+cleanup defect to investigate: orderly USB/IP detach should stop/flush
+outstanding endpoint work and send the expected controller-stop lifecycle
+before destroying UserHCI. The 28 deferred endpoint commands were all
+acknowledged, with no deferred-ack failures.
+
+**Next discriminator:** rerun the same capture-first hold and HCI profile with
+the generic `CAFE:4011` identity but the same captured Intel descriptors. This
+keeps descriptor content and timing stable while avoiding the
+`IntelBluetoothFirmware` VID/PID match. Compare whether configuration 1,
+`BTDeviceCreate`, `DeviceRequestAsync`/re-enumeration, and UserHCI teardown
+exception remain. If `FC05`/`FC52` traffic disappears but the daemon error
+remains, it separates the Intel firmware-provider preflight from the transport
+failure. If both disappear, the Intel firmware match is implicated, but the
+reason still needs a service-level trace before changing its response bytes.
+
+The signing/capture launcher now accepts that A/B profile directly:
+
+```bash
+bash "$HOME/Desktop/VirtualSerialPortCables/MacOS-Virtual-USB-Bluetooth-Controller-Dongle/tools/Run-Intel-Clone-Attach-Once.command" --generic-intel-descriptors
+```
+
+### 2026-12-13 23:31: Generic VID/PID with the Intel-reference descriptor profile
+
+Run folder: `.mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-capture-first-no-restart-hold-20s.epwk0t6w`.
+The virtual `CAFE:4011` device enumerated and was explicitly configured. The
+report saw it in `bluetoothd`'s USB interface scan, but
+`FoundBluetoothInterfaces()` was false; `bluetoothd` then set
+`gUseInternalController=TRUE` and reported the external dongle missing. There
+was no virtual `BTDeviceCreate`, `BTDeviceOpen`, Bluetooth USB initialization,
+HCI command, or HCI event. This is a pre-transport selection failure, so this
+run gives no evidence about the virtual HCI response handlers.
+
+This A/B did avoid the Intel firmware extension matching the virtual candidate:
+the virtual firmware-configuration count was zero. One firmware selection was
+logged only after capture release, against the physical Intel device. Thus the
+Intel `FC05`/`FC52` preflight from the prior exact-ID run is not required for
+the observed `DeviceRequestAsync Error` / `USBDeviceReEnumerate()` log pattern.
+The target of that daemon request is still unknown; in this run the same daemon
+also fell back to the internal controller while it was held exclusively, and
+subsequent opens of the physical controller failed for that explicit reason.
+
+Crucially, capture-first did not remove the internal USB service: it remained
+present in IORegistry while `intel-bt-capture` owned it. The daemon therefore
+continued to select the internal path and could not open it. This means the
+capture test does **not** create a system state where the virtual device is the
+only Bluetooth candidate. The original report said its physical descriptor
+reference was unavailable because the analyzer pointed at a stale path. I
+fixed that path and re-ran the comparison against the sanitized reference:
+the 200-byte configuration descriptor and 12-byte BOS descriptor are exact
+byte matches. The 18-byte device descriptor differs only at offsets 8–11,
+the VID/PID bytes (`8087:0032` versus `CAFE:4011`). This is strong evidence
+that the USB configuration/endpoints/BOS are not the reason this generic-ID
+case is rejected; it leaves identity policy, service ancestry, and selection
+behavior as the next axes. It is not proof that the full device is identical,
+because the test intentionally changes VID/PID.
+
+The USB/IP log contains repeated `SET_INTERFACE(interface 1, alt 0)` requests,
+but no nonzero SCO alternate selection and no isochronous transfer. As in the
+previous run, a UserHCI unrecoverable exception followed the client's clean
+shutdown. Keep this teardown issue separate from the pre-HCI discovery result.
+
+**Conclusion for the next experiment:** stop changing HCI payloads on this
+profile. The virtual interface scan returns false while its configuration and
+BOS bytes match the physical reference exactly. The physical node remains a
+live candidate and the daemon selects its internal path. There is now a
+particularly useful same-project comparison: the 21:40 saved run using the
+generic `CAFE:4011` identity, the same configuration/BOS, and the internal
+product string did reach `BTDeviceOpen` at the virtual LocationID. Its server
+logged HCI Reset at 21:41:00.881 and Broadcom test opcode `FC79` at
+21:41:00.883, immediately after the matching open at 21:41:00.872. The packet
+sender is not cryptographically/process-attributed by USB/IP, but the timing,
+virtual open location, and absence of an Intel firmware match make this a
+strong virtual-attach correlation. A second daemon attempt repeated the same
+Reset/`FC79` sequence.
+
+Comparing its device descriptor against the 23:31 no-string run shows the
+important remaining delta: in addition to the intentionally generic VID/PID,
+the 21:40 profile had `iProduct=1` and returned the string
+`Bluetooth USB Host Controller`; the 23:31 profile had `iProduct=0` and no
+product-string request. Since configuration and BOS are byte-identical in
+both profiles, the product-string/index axis is the leading explanation for
+why one reached `BTDeviceOpen` and the other did not. The 21:40 run still had
+synthetic HCI replies and did not prove stable controller adoption or audio.
+
+The exact known-good-profile replay is exposed by the launcher:
+
+```bash
+bash "$HOME/Desktop/VirtualSerialPortCables/MacOS-Virtual-USB-Bluetooth-Controller-Dongle/tools/Run-Intel-Clone-Attach-Once.command" --generic-intel-descriptors-internal-product-name
+```
+
+If replay again gets `BTDeviceOpen` and the same Reset/`FC79` sequence, preserve
+that profile as the attach baseline. Then fix the `FC79` response from
+capture-backed evidence and continue the HCI sequence. Do not treat this as a
+finished Bluetooth controller: no stable post-init, pairing, A2DP, SCO, or
+CoreAudio result has been shown.
+
+### 2026-12-13 23:43: Product-name profile without a fresh daemon scan
+
+Run folder: `.mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-internal-product-name-capture-first-no-restart-hold-20s.7j7ydvbh`.
+The virtual `CAFE:4011` node returned the expected `iProduct=1` descriptor and
+the UTF-16LE string `Bluetooth USB Host Controller`. Its configuration and BOS
+again matched the sanitized Intel reference byte-for-byte, and
+`SET_CONFIGURATION(1)` succeeded. Yet no `BTDeviceOpen`, HCI command, or HCI
+event was observed while the physical controller was captured. The
+`bluetoothd` PID did not change; there was no scan/selection result for the
+virtual LocationID during the capture window.
+
+At capture release, the same daemon logged `BTDeviceRemoved`, `BTDeviceDestroy`,
+and `BTDeviceClose`, followed by `DeviceFoundCB`/`BTDeviceCreate`, but no
+`BTDeviceOpen`. Those recovery-time markers are not attributed to the virtual
+LocationID and likely describe the physical controller reappearing. The
+physical device remained present in IORegistry throughout capture; capture
+changed its exclusive owner, not its USB service existence. The report's three
+exclusive-open conflicts were for the MOTU M4 audio device handled by
+`usbaudiod`, not Bluetooth. One UserHCI exception again occurred only after
+the USB/IP client shut down cleanly.
+
+**Correction:** the internal product string alone is not sufficient. The
+21:40 run that reached virtual `BTDeviceOpen` also had a fresh `bluetoothd`
+process during the capture window, after the prior daemon logged
+`DeviceRequestAsync`/`USBDeviceReEnumerate()` failure. The 23:43 run kept the
+original daemon alive, so it never made that fresh candidate-selection pass.
+The next controlled discriminator holds the product-name profile and capture
+state fixed, then explicitly restarts `bluetoothd` only after the virtual device
+is configured and while the physical controller remains captured. The runner
+does this through `--restart-bluetoothd-after-capture` and records both daemon
+PIDs and per-location ownership.
+
+Run that A/B with:
+
+```bash
+bash "$HOME/Desktop/VirtualSerialPortCables/MacOS-Virtual-USB-Bluetooth-Controller-Dongle/tools/Run-Intel-Clone-Attach-Once.command" --generic-intel-descriptors-internal-product-name-restart
+```
+
+### 2026-12-13 23:51: Fresh-daemon attach reaches HCI, then FCFE parser assertion
+
+Run folder: `.mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-internal-product-name-capture-first-no-restart-hold-20s.4x2nvjf9`.
+The wrapper successfully opened exclusive capture on physical Intel `8087:0032`,
+configured the generic virtual `CAFE:4011` controller, and restarted
+`bluetoothd` while capture remained active. The new daemon found the virtual
+node by its `Bluetooth USB Host Controller` product name, logged
+`BTDeviceOpen`, and explicitly logged `Configuring bluetooth device` at
+virtual UserHCI location `0x81100000`. This is direct daemon/log attribution
+plus matching USB/IP traffic, not merely a coincident probe.
+
+Each of three fresh-daemon attempts sent the same sequence to the virtual
+server: HCI Reset (`03 0C 00`), Broadcom `FC79`, then `FCFE` with selector
+`04`. The server returned successful Command Complete events for all three.
+Immediately after the synthetic `FCFE` response
+`0E 06 01 FE FC 00 04 00`, `bluetoothd` logged
+`AssertFail ... hciapi.c:1825 : ByteStream_NumReadBytesAvail(*pBs) >= 1`.
+The pending interrupt-IN and bulk-IN reads were then completed with USB/IP
+status `-104`, and another daemon process repeated the sequence roughly ten
+seconds later. After capture release, the physical Intel controller was
+selected and opened again. The virtual node was no longer present in the
+recovered snapshot, so this run proves a real HCI transport open and startup
+progress, but not stable adoption.
+
+This changes the immediate target: discovery, descriptor matching, controller
+selection, `BTDeviceOpen`, endpoint opening, and HCI Reset are now working in
+this tested mode. The first observed stop is after the `FCFE` response. A
+public Broadcom PacketLogger trace describes selector `04` as “Read Current
+Bluetooth Mode” and shows the host continuing with “Not in UHE Mode --
+continue,” then issuing further vendor commands (`FCE9`); it does not include
+raw response bytes. [Ask Different trace](https://apple.stackexchange.com/questions/316196/bluetooth-module-do-not-see-any-discoverable-device),
+[PacketLogger trace](https://gist.github.com/swidnikk/c4c280b04d1c09925c9e71b5ea6e85b0).
+That makes our old selector-echo reply (`04 00`) suspicious: if the parser
+interprets the first return byte as a mode/flags value, echoing the selector
+could send it down a longer UHE parse path with no bytes left. That is a
+working hypothesis, not a decoded proof.
+
+I changed the candidate response to one return byte (`00`, normal mode),
+making the event `0E 05 01 FE FC 00 00`. Its packet layout follows the
+ordinary HCI Command Complete framing; the mode byte is still an inferred
+candidate because neither the public trace nor the built-in Intel controller
+capture contains raw bytes for this Broadcom command. Next run the same
+product-name, capture-first, restart-during-capture case without changing any
+USB descriptor or timing variable. Success criterion: the assertion
+disappears and a subsequent HCI request (ideally the documented follow-on
+vendor query) arrives. If it still asserts, preserve the full PacketLogger
+capture and test a standards-shaped unknown-command result rather than
+inventing additional Broadcom response bytes.
+
+The sanitized sequence is in
+[`docs/captures/virtual-attach-restart-fcfe-assert-2026-12-13.txt`](captures/virtual-attach-restart-fcfe-assert-2026-12-13.txt).
+
+### 2026-12-14 13:34: Stale server means the FCFE candidate was not exercised
+
+The user's attached `intel-reference-descriptors-generic-id-internal-product-name-capture-first-no-restart-hold-20s` result is a useful confirmation of the already-working selection path: the virtual device enumerated and configured; `bluetoothd` opened the virtual UserHCI location, and the USB/IP server observed Reset, `FC79`, and `FCFE` on each of three initialization attempts. It still returned the old eight-byte event `0E 06 01 FE FC 00 04 00`, after which `bluetoothd` asserted in `hciapi.c:1825` and retried. The physical Intel controller was re-opened after release.
+
+The shell transcript in this run reports “Building the current client…” but does not report building a server. At the time, the wrapper supplied the prebuilt `usbip-server-current`, whose modification time was Dec 13, even though `src/hci.go` had since changed the FCFE response to the one-byte normal-mode candidate (`0E 05 01 FE FC 00 00`). Thus the run cannot confirm or reject that response candidate. I changed `tools/Run-Intel-Clone-Attach-Once.command` to compile a timestamped server directly from the repository's current `./src` before signing/running the client, and to pass that exact executable to the matrix runner. The next controlled replay should inspect `server.log` and confirm the wire event is `0E 05 01 FE FC 00 00` before interpreting the daemon outcome. This is still a synthetic hypothesis, not a byte-accurate capture from the physical controller.
+
+### 2026-12-14 13:39: Current-source FCFE reply still asserts
+
+The next live run rebuilt both server and client. Its server log proves the current handler was used: for FCFE selector `04`, it sent `0E 05 01 FE FC 00 00` (Command Complete, success status, one zero return byte); the USB/IP completion reports `actual=7`. `bluetoothd` still asserted at `bcm_vsc.c:1185` (`ByteStream_NumReadBytesAvail(*pBs) >= 1`) within about 42 ms of the first FCFE response, and repeated Reset → FC79 → FCFE with fresh daemon PIDs. No FCE9 followed. This rules out the stale-server explanation for this run and disproves the one-byte `00` candidate as sufficient. The earlier `04 00` response also asserted, so neither tried shape is validated. Public PacketLogger traces identify FCFE selector `04` as “Read Current Bluetooth Mode” and show the host continuing after a valid response, but do not expose the response bytes; the exact Broadcom return structure/value remains unknown. The runner saw the virtual USB configuration and HCI traffic plus matching `BTDeviceOpen`/“Configuring bluetooth device” messages at LocationID `0x81100000`; however, exclusive-owner snapshots were null and showed concurrent opens, so retain the runner's “source unproven” attribution caveat.
+
+The next response-format experiment must keep the descriptor, identity, capture, and daemon-restart settings fixed. The logged `VCOM_BROADCOM_FCFE_RET_HEX` override below now makes that possible. A candidate only advances if the assertion disappears and the server observes the next host command; stable attach still requires a later successful daemon lifecycle and controller ownership.
+
+The emulator now has a lab-only response override for this exact experiment. Set `VCOM_BROADCOM_FCFE_RET_HEX` to the complete Command Complete return-parameter bytes in hex (status first; separators `:` and `,` are accepted). For example, `00:00` is the current success + mode-zero candidate; `00:01` tests mode value one; `00:04:00` reproduces the earlier selector-echo candidate; `00:00:00` tests one extra zero byte. Run one bounded attach case per value, preserving all other arguments, and compare the actual `HCI TX` event and whether the next host opcode appears. A nonzero leading status is a diagnostic failure response, not an expected route to successful attach.
+
+```bash
+VCOM_BROADCOM_FCFE_RET_HEX=00:01 bash "$HOME/Desktop/VirtualSerialPortCables/MacOS-Virtual-USB-Bluetooth-Controller-Dongle/tools/Run-Intel-Clone-Attach-Once.command" --generic-intel-descriptors-internal-product-name-restart
+```
+
+The 2026-12-14 13:45 replay sent exactly `0E 05 01 FE FC 00 01` on three FCFE attempts. Each was followed by the same `bcm_vsc.c:1185` assertion and daemon retry, so changing only the mode byte from `00` to `01` did not advance initialization. This Broadcom path should be kept separate from the captured built-in Intel startup. The physical `8087:0032` capture reports manufacturer `0x0002` and its saved PacketLogger record list begins `0C03`, `1001`, `1002`, `1009`, `1003`, `1004`, `2003`, then standard setup; the captured startup contains no `FC79`/`FCFE`.
+
+I added a separate wrapper mode that uses the existing capture-derived Intel response profile, retains generic Intel-reference descriptors and the internal product string, explicitly configures the device, and restarts `bluetoothd` while physical capture is active:
+
+```bash
+bash "$HOME/Desktop/VirtualSerialPortCables/MacOS-Virtual-USB-Bluetooth-Controller-Dongle/tools/Run-Intel-Clone-Attach-Once.command" --internal-intel-hci-restart
+```
+
+The 2026-12-14 fixture replays 79 paired responses across 48 opcodes from the internal controller capture. Those recorded replies match byte-for-byte except the six physical BD_ADDR bytes, which are replaced by the emulator's synthetic local address. Commands outside that capture window, dynamic events, and Intel firmware-specific `FC05`/`FC52` replies remain unverified or synthetic. This replay validates emulator output; it does not prove that `bluetoothd` selected the virtual device. Inspect virtual-device ownership and the USB/IP command/response trace before drawing an attach conclusion.
+
+### 2026-12-14: vendor-response evidence boundary
+
+The FC79/FCFE behavior is now explicitly split by profile. The internal product
+name can make `bluetoothd` enter its Broadcom VSC path even when the emulated
+standard HCI profile identifies as Intel; that mixed path is not a faithful
+replay of the captured physical Intel startup. The Intel profile answers
+unobserved Broadcom VSCs with Unknown HCI Command. The Broadcom test path keeps
+the Linux-compatible seven-byte FC79 result shape but labels its chip/build
+bytes synthetic. FCFE selector 04 defaults to Unknown HCI Command because no
+available source provides a raw successful response and all tested synthetic
+success shapes triggered the same Apple parser assertion/retry. FCFE response
+overrides remain experimental. See [HCI vendor-response research](HCI-VENDOR-RESPONSE-RESEARCH.md)
+for source links, distinctions, and the known limitations. This is not a
+successful stable attach result.

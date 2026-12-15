@@ -4,8 +4,310 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
+
+type intelCaptureRecord struct {
+	Kind                 string `json:"kind"`
+	Opcode               string `json:"opcode"`
+	ParameterLength      int    `json:"parameter_length"`
+	ParametersHex        string `json:"parameters_hex"`
+	ParametersRedacted   string `json:"parameters_redacted"`
+	Parameters           string `json:"parameters"`
+	CommandCredits       byte   `json:"command_credits"`
+	EventCode            string `json:"event_code"`
+	Status               string `json:"status"`
+	ReturnParametersHex  string `json:"return_parameters_hex"`
+	ResponseHex          string `json:"response_hex"`
+	ResponseMaskedRanges []struct {
+		Offset int `json:"offset"`
+		Length int `json:"length"`
+	} `json:"response_masked_ranges"`
+}
+
+type intelCaptureFixture struct {
+	Records []intelCaptureRecord `json:"records"`
+}
+
+func TestIntelReattachCaptureResponses(t *testing.T) {
+	fixturePath := filepath.Join("..", "docs", "captures", "intel-8087-0032-reattach-2026-12-14-sanitized.json")
+	data, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture intelCaptureFixture
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatalf("decode sanitized Intel reattach capture: %v", err)
+	}
+	if len(fixture.Records) != 79 {
+		t.Fatalf("capture has %d paired commands; want 79", len(fixture.Records))
+	}
+
+	compared := 0
+	var got []byte
+	controller := NewHCIController("02:00:00:BA:00:11", "Intel reattach replay", t.TempDir(), false, nil,
+		func(packet []byte) { got = append([]byte(nil), packet...) }, nil, nil)
+	controller.SetIntelTestProfile(true)
+	for _, record := range fixture.Records {
+		opcode, err := strconv.ParseUint(strings.TrimPrefix(record.Opcode, "0x"), 16, 16)
+		if err != nil {
+			t.Fatalf("invalid opcode %q: %v", record.Opcode, err)
+		}
+		params, err := hex.DecodeString(strings.ReplaceAll(record.ParametersHex, " ", ""))
+		if err != nil {
+			t.Fatalf("%s parameters: %v", record.Opcode, err)
+		}
+		if record.ParametersRedacted != "" {
+			params = make([]byte, record.ParameterLength)
+			switch opcode {
+			case 0x0C52: // EIR FEC byte must be 0 or 1.
+				params[0] = 0
+			case 0x2005: // Use a local static random address.
+				params[0] = 0xC2
+			case 0x2035: // Local random advertising address, handle 0.
+				params[1] = 0xC2
+			case 0x2037: // Valid neutral complete advertising-data fragment.
+				params[0], params[1], params[2], params[3] = 0, 3, 1, byte(len(params)-4)
+			}
+		}
+		if len(params) != record.ParameterLength {
+			t.Fatalf("%s parameter length=%d, want %d", record.Opcode, len(params), record.ParameterLength)
+		}
+		command := []byte{byte(opcode), byte(opcode >> 8), byte(len(params))}
+		command = append(command, params...)
+		want, err := hex.DecodeString(strings.ReplaceAll(record.ResponseHex, " ", ""))
+		if err != nil {
+			t.Fatalf("%s response: %v", record.Opcode, err)
+		}
+
+		got = nil
+		controller.HandleCommand(command)
+
+		masked := make(map[int]bool)
+		for _, region := range record.ResponseMaskedRanges {
+			if region.Offset < 0 || region.Length < 0 || region.Offset+region.Length > len(want) {
+				t.Fatalf("%s has invalid response mask %+v", record.Opcode, region)
+			}
+			for i := region.Offset; i < region.Offset+region.Length; i++ {
+				masked[i] = true
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%s response length=%d, capture length=%d; got % X want % X", record.Opcode, len(got), len(want), got, want)
+			continue
+		}
+		for i := range want {
+			if !masked[i] && got[i] != want[i] {
+				t.Errorf("%s response differs at byte %d: got % X want % X", record.Opcode, i, got, want)
+				break
+			}
+		}
+		compared++
+	}
+	if compared != len(fixture.Records) {
+		t.Fatalf("compared %d captured replies; want %d", compared, len(fixture.Records))
+	}
+}
+
+func TestIntelStartupCaptureCommandResponses(t *testing.T) {
+	fixturePath := filepath.Join("..", "docs", "captures", "intel-8087-0032-startup-2026-12-13-sanitized.json")
+	data, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture intelCaptureFixture
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatalf("decode sanitized Intel startup capture: %v", err)
+	}
+
+	// Match each captured command to the next completion/status event for that
+	// opcode. Address-bearing and advertising/name payloads are intentionally
+	// omitted from the published fixture, so only replay byte-complete records.
+	checked := make(map[string]bool)
+	for i, commandRecord := range fixture.Records {
+		if commandRecord.Kind != "command" || commandRecord.Opcode == "" || commandRecord.ParametersHex == "" && commandRecord.ParameterLength != 0 {
+			continue
+		}
+		opcode, err := strconv.ParseUint(strings.TrimPrefix(commandRecord.Opcode, "0x"), 16, 16)
+		if err != nil {
+			t.Fatalf("invalid capture opcode %q: %v", commandRecord.Opcode, err)
+		}
+		key := fmt.Sprintf("%04X", opcode)
+		if checked[key] {
+			continue
+		}
+		params, err := hex.DecodeString(strings.ReplaceAll(commandRecord.ParametersHex, " ", ""))
+		if err != nil || len(params) != commandRecord.ParameterLength {
+			t.Fatalf("%s capture parameters malformed: %q, err=%v", key, commandRecord.ParametersHex, err)
+		}
+		var capturedResponse []byte
+		redactedResponse := false
+		for _, response := range fixture.Records[i+1:] {
+			if response.Kind != "event" || response.Opcode != commandRecord.Opcode {
+				continue
+			}
+			eventCode, err := strconv.ParseUint(strings.TrimPrefix(response.EventCode, "0x"), 16, 8)
+			if err != nil {
+				t.Fatalf("%s invalid event code %q: %v", key, response.EventCode, err)
+			}
+			if eventCode == 0x0E {
+				if strings.Contains(response.ReturnParametersHex, "REDACTED") {
+					redactedResponse = true
+					break
+				}
+				ret, err := hex.DecodeString(strings.ReplaceAll(response.ReturnParametersHex, " ", ""))
+				if err != nil {
+					t.Fatalf("%s invalid return parameters: %v", key, err)
+				}
+				capturedResponse = []byte{0x0E, byte(3 + len(ret)), response.CommandCredits, byte(opcode), byte(opcode >> 8)}
+				capturedResponse = append(capturedResponse, ret...)
+				break
+			}
+			if eventCode == 0x0F {
+				status, err := strconv.ParseUint(strings.TrimPrefix(response.Status, "0x"), 16, 8)
+				if err != nil {
+					t.Fatalf("%s invalid Command Status: %v", key, err)
+				}
+				capturedResponse = []byte{0x0F, 0x04, byte(status), response.CommandCredits, byte(opcode), byte(opcode >> 8)}
+				break
+			}
+		}
+		if capturedResponse == nil || redactedResponse {
+			continue
+		}
+
+		command := []byte{byte(opcode), byte(opcode >> 8), byte(len(params))}
+		command = append(command, params...)
+		var emitted []byte
+		controller := NewHCIController("02:00:00:BA:00:11", "Intel capture replay", t.TempDir(), false, nil,
+			func(packet []byte) { emitted = append([]byte(nil), packet...) }, nil, nil)
+		controller.SetIntelTestProfile(true)
+		controller.HandleCommand(command)
+		if !bytes.Equal(emitted, capturedResponse) {
+			t.Errorf("HCI %s captured response % X, emulator response % X", key, capturedResponse, emitted)
+			continue
+		}
+		checked[key] = true
+	}
+	if len(checked) != 42 {
+		t.Fatalf("replayed %d capture-backed commands; expected 42 byte-comparable commands", len(checked))
+	}
+}
+
+func TestIntelStartupCaptureSequenceReplay(t *testing.T) {
+	fixturePath := filepath.Join("..", "docs", "captures", "intel-8087-0032-startup-2026-12-13-sanitized.json")
+	data, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture intelCaptureFixture
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatalf("decode sanitized Intel startup capture: %v", err)
+	}
+
+	var emitted []byte
+	controller := NewHCIController("02:00:00:BA:00:11", "Intel sequence replay", t.TempDir(), false, nil,
+		func(packet []byte) { emitted = append([]byte(nil), packet...) }, nil, nil)
+	controller.SetIntelTestProfile(true)
+
+	commandsSeen := 0
+	responsesCompared := 0
+	for i, record := range fixture.Records {
+		if record.Kind != "command" || record.Opcode == "" {
+			continue
+		}
+		opcode, err := strconv.ParseUint(strings.TrimPrefix(record.Opcode, "0x"), 16, 16)
+		if err != nil {
+			t.Fatalf("invalid capture opcode %q: %v", record.Opcode, err)
+		}
+		params, err := hex.DecodeString(strings.ReplaceAll(record.ParametersHex, " ", ""))
+		if err != nil {
+			t.Fatalf("%s invalid capture parameters: %v", record.Opcode, err)
+		}
+		if record.ParametersHex == "" && record.ParameterLength > 0 {
+			// Use neutral local test values only where the published trace redacts
+			// identifying fields or user data. Preserve parameter lengths.
+			params = make([]byte, record.ParameterLength)
+			switch opcode {
+			case 0x0C52: // EIR FEC byte must be 0 or 1.
+				params[0] = 0
+			case 0x2005: // Use a locally administered static random address.
+				params[0] = 0xC2
+			case 0x2035: // Advertising handle 0, static random address.
+				params[1] = 0xC2
+			case 0x2037: // Complete advertising-data fragment with zero-filled data.
+				params[0], params[1], params[2], params[3] = 0, 3, 0, byte(len(params)-4)
+			}
+		}
+		if len(params) != record.ParameterLength {
+			t.Fatalf("%s parameter length=%d, fixture says %d", record.Opcode, len(params), record.ParameterLength)
+		}
+		command := []byte{byte(opcode), byte(opcode >> 8), byte(len(params))}
+		command = append(command, params...)
+
+		var captured intelCaptureRecord
+		found := false
+		for _, candidate := range fixture.Records[i+1:] {
+			if candidate.Kind == "event" && candidate.Opcode == record.Opcode && (candidate.EventCode == "0x0E" || candidate.EventCode == "0x0F") {
+				captured, found = candidate, true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		commandsSeen++
+		emitted = nil
+		controller.HandleCommand(command)
+		if len(emitted) < 6 {
+			t.Errorf("%s emitted a short/no HCI response: % X", record.Opcode, emitted)
+			continue
+		}
+		if captured.EventCode == "0x0E" {
+			if strings.Contains(captured.ReturnParametersHex, "REDACTED") {
+				// Read BD_ADDR is intentionally privacy-redacted. Verify the event
+				// shape and success status while requiring a non-zero synthetic ID.
+				if emitted[0] != 0x0E || emitted[1] != 0x0A || emitted[2] != captured.CommandCredits ||
+					binary.LittleEndian.Uint16(emitted[3:5]) != uint16(opcode) || emitted[5] != 0 || bytes.Equal(emitted[6:], make([]byte, len(emitted)-6)) {
+					t.Errorf("%s privacy-redacted response shape/status mismatch: % X", record.Opcode, emitted)
+					continue
+				}
+				responsesCompared++
+				continue
+			}
+			ret, err := hex.DecodeString(strings.ReplaceAll(captured.ReturnParametersHex, " ", ""))
+			if err != nil {
+				t.Fatalf("%s invalid captured return parameters: %v", record.Opcode, err)
+			}
+			want := []byte{0x0E, byte(3 + len(ret)), captured.CommandCredits, byte(opcode), byte(opcode >> 8)}
+			want = append(want, ret...)
+			if !bytes.Equal(emitted, want) {
+				t.Errorf("%s captured % X, replay got % X", record.Opcode, want, emitted)
+				continue
+			}
+		} else {
+			status, err := strconv.ParseUint(strings.TrimPrefix(captured.Status, "0x"), 16, 8)
+			if err != nil {
+				t.Fatalf("%s invalid captured status: %v", record.Opcode, err)
+			}
+			want := []byte{0x0F, 0x04, byte(status), captured.CommandCredits, byte(opcode), byte(opcode >> 8)}
+			if !bytes.Equal(emitted, want) {
+				t.Errorf("%s captured % X, replay got % X", record.Opcode, want, emitted)
+				continue
+			}
+		}
+		responsesCompared++
+	}
+	if commandsSeen != 99 || responsesCompared != 99 {
+		t.Fatalf("sequence replay covered %d commands and %d responses; want all 99", commandsSeen, responsesCompared)
+	}
+}
 
 func TestIntelReadVersionTLVIsLocalProfileOnly(t *testing.T) {
 	var genericEvents [][]byte
@@ -57,13 +359,30 @@ func TestIntelStandardVersionReportsIntelManufacturerOnlyInLocalProfile(t *testi
 	}
 }
 
-func TestIntelProfileUsesReportedBuiltInAdapterAddress(t *testing.T) {
+func TestIntelProfileDoesNotFabricateBroadcomStartupVSCs(t *testing.T) {
+	for _, command := range [][]byte{
+		{0x79, 0xFC, 0x00},       // Broadcom Read Verbose Config Info
+		{0xFE, 0xFC, 0x01, 0x04}, // Broadcom Read Local Firmware Info: current mode
+	} {
+		var events [][]byte
+		intel := NewHCIController("02:00:00:BA:00:11", "Intel test", t.TempDir(), false, nil,
+			func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+		intel.SetIntelTestProfile(true)
+		intel.HandleCommand(command)
+		if len(events) != 1 || len(events[0]) != 6 ||
+			events[0][0] != 0x0E || events[0][1] != 0x04 || events[0][5] != 0x01 {
+			t.Fatalf("Intel profile must reject unobserved Broadcom VSC % X with Unknown HCI Command, got % X", command, events)
+		}
+	}
+}
+
+func TestIntelProfileUsesSyntheticAdapterAddress(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		intel bool
 		want  []byte
 	}{
-		{name: "Intel clone uses captured Read BD_ADDR", intel: true, want: []byte{0x0E, 0x0A, 0x01, 0x09, 0x10, 0x00, 0x63, 0xEC, 0xC2, 0xAA, 0xB3, 0xFC}},
+		{name: "Intel profile reports synthetic BD_ADDR", intel: true, want: []byte{0x0E, 0x0A, 0x01, 0x09, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02}},
 		{name: "generic profile retains configured address", want: []byte{0x0E, 0x0A, 0x01, 0x09, 0x10, 0x00, 0x11, 0x00, 0xBA, 0x00, 0x00, 0x02}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,6 +462,17 @@ func TestIntelProfileUsesOnlyCaptureVerifiedHCIValues(t *testing.T) {
 	}
 	if !bytes.Equal(intelObservedCommandBitmap[:], wantCommands) {
 		t.Fatalf("Intel supported-command data differs from captured bluetoothd mask: % X", intelObservedCommandBitmap)
+	}
+	for _, bit := range [][2]int{
+		{24, 6}, // Write LE Host Support (0x0C6D).
+		{18, 2}, // Read Default Erroneous Data Reporting (0x0C5A).
+		{18, 3}, // Write Default Erroneous Data Reporting (0x0C5B).
+		{35, 3}, // LE Read Maximum Data Length (0x202F).
+		{41, 5}, // LE Read Buffer Size V2 (0x2060).
+	} {
+		if intelObservedCommandBitmap[bit[0]]&(1<<bit[1]) == 0 {
+			t.Errorf("capture-backed Intel Supported Commands omits octet %d bit %d", bit[0], bit[1])
+		}
 	}
 	h := NewHCIController("02:00:00:BA:00:11", "Intel test", t.TempDir(), false, nil,
 		func([]byte) {}, nil, nil)

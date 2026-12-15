@@ -532,7 +532,7 @@ server now includes the specification's zero-bandwidth endpoints by default;
 `--usb-omit-idle-sco-endpoints` is the explicit negative control. This changes
 descriptor shape without making those zero-bandwidth endpoints routable.
 This run used the existing development signing configuration and did not verify
-the App Store sandbox configuration. Logs: `/private/tmp/vcom-sco-native.GzOGYg`.
+the App Store sandbox configuration. Local raw logs are intentionally omitted.
 
 ### T1–T3 review
 
@@ -2325,10 +2325,14 @@ make `bluetoothd` own the virtual device, and does not establish that the
 other HCI responses match the physical controller. The actual run directory
 was `<workspace-root>/.mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-control-explicit-5s.9nfkyga8`.
 
-The Intel response profile remains deliberately partial: do not expand its
-advertised supported-command bitmap or change the version, classic feature,
-buffer-size, address, or local-name responses to “captured” values until a
-successful response is present in a raw HCI trace or a clear daemon log.
+The 2026-12-14 reattach capture now verifies 79 paired responses across 48
+opcodes, and the local Intel test profile replays those byte-for-byte, except
+for the six physical BD_ADDR bytes that are replaced with a synthetic local
+address. Commands outside that capture window remain unverified. In
+particular, the Supported Commands bitmap advertises more commands than this
+single run exercises, and the Intel firmware `FC05`/`FC52` responses still use
+synthetic test data. This is a capture-backed compatibility profile, not a
+complete controller firmware implementation.
 
 For durable machine-readable values and the ordered next-gate diagnosis, see
 [`docs/intel-8087-0032-hci-reference.json`](docs/intel-8087-0032-hci-reference.json)

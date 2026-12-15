@@ -1,0 +1,30 @@
+Sanitized excerpt from the generic-ID / Intel-reference descriptors / internal
+product-name capture-first run with bluetoothd restarted during capture.
+
+bluetoothd: GetProductAndVendorID selected the internal Bluetooth USB path and
+reported VID/PID CAFE:4011 from the generic virtual node. It then logged
+BTDeviceOpen and configured the device at UserHCI location 0x81100000.
+
+USB/IP server trace (first attempt; the next two attempts repeated the same
+sequence):
+
+23:51:32.779916 interrupt-IN 0x81 poll submitted
+23:51:32.781184 bulk-IN 0x82 poll submitted
+23:51:32.782159 EP0 class request payload: 03 0C 00 (HCI Reset)
+23:51:32.782258 event sent on 0x81: 0E 04 01 03 0C 00 (success)
+23:51:32.785111 EP0 class request payload: 79 FC 00 (Broadcom FC79)
+23:51:32.785228 event sent on 0x81: 0E 0A 01 79 FC 00 3F 00 00 00 00 00
+23:51:32.787389 EP0 class request payload: FE FC 01 04 (Broadcom FCFE, selector 04)
+23:51:32.787487 event sent on 0x81: 0E 06 01 FE FC 00 04 00
+23:51:32.793 bluetoothd logged an HCI parser assertion:
+  ByteStream_NumReadBytesAvail(*pBs) >= 1
+
+The outstanding 0x81 and 0x82 reads were then completed with status -104. The
+same Reset -> FC79 -> FCFE -> assertion sequence recurred about every 10
+seconds while the device remained configured and the physical Intel device
+was exclusively captured. After capture release, bluetoothd selected and
+opened the physical 8087:0032 device again.
+
+This excerpt deliberately records the synthetic FCFE response as observed,
+not as a correct Broadcom response. It excludes host names, Bluetooth
+addresses, full IORegistry output, and process IDs.

@@ -330,7 +330,9 @@ func (h *HCIController) emitLEConnectionComplete(pending *pendingLEConnection, s
 
 func (h *HCIController) emitLEScanReports() {
 	h.mu.Lock()
-	if !h.leScanEnabled {
+	legacyScanning := h.leScanEnabled
+	extendedScanning := h.leExtendedScanEnabled
+	if !legacyScanning && !extendedScanning {
 		h.mu.Unlock()
 		return
 	}
@@ -349,13 +351,27 @@ func (h *HCIController) emitLEScanReports() {
 			data = append(data, byte(len(name)+1), 0x09)
 			data = append(data, name...)
 		}
-		params := []byte{0x02, 0x01, 0x00, 0x00} // subevent, count, ADV_IND, public address
-		params = append(params, accessory.AddressLE[:]...)
-		params = append(params, byte(len(data)))
-		params = append(params, data...)
-		params = append(params, 0xD8) // RSSI -40 dBm.
+		var params []byte
+		if extendedScanning {
+			// HCI_LE_Extended_Advertising_Report for a legacy, connectable and
+			// scannable public-address advertisement. Event_Type=0x0013 sets the
+			// Connectable, Scannable, and Use_legacy bit; Primary_PHY=LE 1M,
+			// Secondary_PHY=none, SID/TxPower/PeriodicInterval are unavailable.
+			params = []byte{0x0D, 0x01, 0x13, 0x00, 0x00}
+			params = append(params, accessory.AddressLE[:]...)
+			params = append(params, 0x01, 0x00, 0xFF, 0x7F, 0xD8, 0x00, 0x00, 0xFF)
+			params = append(params, 0, 0, 0, 0, 0, 0) // no directed peer
+			params = append(params, byte(len(data)))
+			params = append(params, data...)
+		} else {
+			params = []byte{0x02, 0x01, 0x00, 0x00} // subevent, count, ADV_IND, public address
+			params = append(params, accessory.AddressLE[:]...)
+			params = append(params, byte(len(data)))
+			params = append(params, data...)
+			params = append(params, 0xD8) // RSSI -40 dBm.
+		}
 		h.mu.Lock()
-		stillScanning := h.leScanEnabled
+		stillScanning := h.leScanEnabled || h.leExtendedScanEnabled
 		h.mu.Unlock()
 		if !stillScanning {
 			return

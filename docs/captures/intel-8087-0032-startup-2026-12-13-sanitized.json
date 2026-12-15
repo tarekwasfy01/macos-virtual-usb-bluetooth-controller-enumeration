@@ -1,0 +1,1833 @@
+{
+  "schema_version": 1,
+  "capture_date": "2026-12-13",
+  "device": {
+    "vid": "0x8087",
+    "pid": "0x0032",
+    "transport": "USB HCI",
+    "host_model": "iMac20,1"
+  },
+  "source": "Local PacketLogger capture after bluetoothd reclaimed the built-in controller following USB device capture/release. Raw source remains local; this file omits BD_ADDRs, random BLE addresses, identifying advertising payloads, and full local-name payloads.",
+  "capture_window": "2026-12-13 22:36:05\u201322:36:08 +0100 (HCI startup and early advertising/scanning)",
+  "fcfe_observed": false,
+  "hci_reset_observed": true,
+  "records": [
+    {
+      "time": "Dec 13 22:36:05.616",
+      "kind": "command",
+      "label": "Reset",
+      "opcode": "0x0C03",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.638",
+      "kind": "event",
+      "label": "Command Complete [0C03] - Reset",
+      "event_code": "0x0E",
+      "opcode": "0x0C03",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.638",
+      "kind": "command",
+      "label": "Read Local Version Information",
+      "opcode": "0x1001",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.639",
+      "kind": "event",
+      "label": "Command Complete [1001] - Read Local Version Information - HCI Version: 0x0C (Core Spec v 5.3)",
+      "event_code": "0x0E",
+      "opcode": "0x1001",
+      "command_credits": 1,
+      "return_parameters_hex": "00 0C 97 35 0C 02 00 97 35"
+    },
+    {
+      "time": "Dec 13 22:36:05.639",
+      "kind": "command",
+      "label": "Read Local Supported Commands",
+      "opcode": "0x1002",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.641",
+      "kind": "event",
+      "label": "Command Complete [1002] - Read Local Supported Commands",
+      "event_code": "0x0E",
+      "opcode": "0x1002",
+      "command_credits": 1,
+      "return_parameters_hex": "00 BF FF FB 03 CC FF 0F FF BF FF FC 1F F2 0F E8 FE 3F F7 8F FF 1C 00 04 00 61 F7 FF FF 7F B8 00 00 FE FF FF FF FF E3 80 07 00 E8 1F F8 FF FF 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.641",
+      "kind": "command",
+      "label": "Read Device Address",
+      "opcode": "0x1009",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.642",
+      "kind": "event",
+      "label": "Command Complete [1009] - Read Device Address - <ADDR_REDACTED>",
+      "event_code": "0x0E",
+      "opcode": "0x1009",
+      "command_credits": 1,
+      "return_parameters_hex": "00 <BD_ADDR_REDACTED>"
+    },
+    {
+      "time": "Dec 13 22:36:05.642",
+      "kind": "command",
+      "label": "Read Local Supported Features",
+      "opcode": "0x1003",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.643",
+      "kind": "event",
+      "label": "Command Complete [1003] - Read Local Supported Features",
+      "event_code": "0x0E",
+      "opcode": "0x1003",
+      "command_credits": 1,
+      "return_parameters_hex": "00 BF FE 0F FE DB FF 7B 87"
+    },
+    {
+      "time": "Dec 13 22:36:05.643",
+      "kind": "command",
+      "label": "Read Local Extended Features - Page 0x02",
+      "opcode": "0x1004",
+      "parameter_length": 1,
+      "parameters_hex": "02"
+    },
+    {
+      "time": "Dec 13 22:36:05.644",
+      "kind": "event",
+      "label": "Command Complete [1004] - Read Local Extended Features",
+      "event_code": "0x0E",
+      "opcode": "0x1004",
+      "command_credits": 1,
+      "return_parameters_hex": "00 02 02 20 0B 00 00 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.644",
+      "kind": "command",
+      "label": "LE Read Local Supported Features",
+      "opcode": "0x2003",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.645",
+      "kind": "event",
+      "label": "Command Complete [2003] - LE Read Local Supported Features",
+      "event_code": "0x0E",
+      "opcode": "0x2003",
+      "command_credits": 1,
+      "return_parameters_hex": "00 FF 59 01 38 AE 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.645",
+      "kind": "command",
+      "label": "Set Event Mask",
+      "opcode": "0x0C01",
+      "parameter_length": 8,
+      "parameters_hex": "FF FF FF FF FF FF FF 3F"
+    },
+    {
+      "time": "Dec 13 22:36:05.646",
+      "kind": "event",
+      "label": "Command Complete [0C01] - Set Event Mask",
+      "event_code": "0x0E",
+      "opcode": "0x0C01",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.646",
+      "kind": "command",
+      "label": "Set Event Mask Page Two",
+      "opcode": "0x0C63",
+      "parameter_length": 8,
+      "parameters_hex": "00 00 00 02 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.647",
+      "kind": "event",
+      "label": "Command Complete [0C63] - Set Event Mask Page Two",
+      "event_code": "0x0E",
+      "opcode": "0x0C63",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.647",
+      "kind": "command",
+      "label": "LE Set Event Mask",
+      "opcode": "0x2001",
+      "parameter_length": 8,
+      "parameters_hex": "1F 00 00 00 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.648",
+      "kind": "event",
+      "label": "Command Complete [2001] - LE Set Event Mask",
+      "event_code": "0x0E",
+      "opcode": "0x2001",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.648",
+      "kind": "command",
+      "label": "Write Simple Pairing Mode",
+      "opcode": "0x0C56",
+      "parameter_length": 1,
+      "parameters_hex": "01"
+    },
+    {
+      "time": "Dec 13 22:36:05.649",
+      "kind": "event",
+      "label": "Command Complete [2001] - LE Set Event Mask",
+      "event_code": "0x0E",
+      "opcode": "0x2001",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.650",
+      "kind": "event",
+      "label": "Command Complete [0C56] - Write Simple Pairing Mode",
+      "event_code": "0x0E",
+      "opcode": "0x0C56",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.650",
+      "kind": "command",
+      "label": "Write LE Host Supported",
+      "opcode": "0x0C6D",
+      "parameter_length": 2,
+      "parameters_hex": "01 01"
+    },
+    {
+      "time": "Dec 13 22:36:05.651",
+      "kind": "event",
+      "label": "Command Complete [0C6D] - Write LE Host Supported",
+      "event_code": "0x0E",
+      "opcode": "0x0C6D",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.651",
+      "kind": "command",
+      "label": "LE Read Buffer Size V2",
+      "opcode": "0x2060",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.652",
+      "kind": "event",
+      "label": "Command Complete [2060] - LE Read Buffer Size V2",
+      "event_code": "0x0E",
+      "opcode": "0x2060",
+      "command_credits": 1,
+      "return_parameters_hex": "00 FB 00 03 F8 00 08"
+    },
+    {
+      "time": "Dec 13 22:36:05.652",
+      "kind": "command",
+      "label": "LE Read Maximum Data Length",
+      "opcode": "0x202F",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.653",
+      "kind": "event",
+      "label": "Command Complete [202F] - LE Read Maximum Data Length",
+      "event_code": "0x0E",
+      "opcode": "0x202F",
+      "command_credits": 1,
+      "return_parameters_hex": "00 FB 00 90 0A FB 00 90 0A"
+    },
+    {
+      "time": "Dec 13 22:36:05.653",
+      "kind": "command",
+      "label": "LE Set Default Phy",
+      "opcode": "0x2031",
+      "parameter_length": 3,
+      "parameters_hex": "00 02 02"
+    },
+    {
+      "time": "Dec 13 22:36:05.654",
+      "kind": "event",
+      "label": "Command Complete [2031] - LE Set Default Phy",
+      "event_code": "0x0E",
+      "opcode": "0x2031",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.654",
+      "kind": "command",
+      "label": "LE Write Suggested Default Data Length",
+      "opcode": "0x2024",
+      "parameter_length": 4,
+      "parameters_hex": "FB 00 48 08"
+    },
+    {
+      "time": "Dec 13 22:36:05.655",
+      "kind": "event",
+      "label": "Command Complete [2024] - LE Write Suggested Default Data Length",
+      "event_code": "0x0E",
+      "opcode": "0x2024",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.655",
+      "kind": "command",
+      "label": "LE Read Supported States",
+      "opcode": "0x201C",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.656",
+      "kind": "event",
+      "label": "Command Complete [201C] - LE Read Supported States",
+      "event_code": "0x0E",
+      "opcode": "0x201C",
+      "command_credits": 1,
+      "return_parameters_hex": "00 FF FF FF FF FF 03 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.656",
+      "kind": "command",
+      "label": "LE Read Filter Accept List Size",
+      "opcode": "0x200F",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.657",
+      "kind": "event",
+      "label": "Command Complete [200F] - LE Read Filter Accept List Size - 64",
+      "event_code": "0x0E",
+      "opcode": "0x200F",
+      "command_credits": 1,
+      "return_parameters_hex": "00 40"
+    },
+    {
+      "time": "Dec 13 22:36:05.657",
+      "kind": "command",
+      "label": "Read Buffer Size",
+      "opcode": "0x1005",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.658",
+      "kind": "event",
+      "label": "Command Complete [1005] - Read Buffer Size",
+      "event_code": "0x0E",
+      "opcode": "0x1005",
+      "command_credits": 1,
+      "return_parameters_hex": "00 FD 03 60 04 00 06 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.658",
+      "kind": "command",
+      "label": "LE Set Host Feature - Bit Number: 0x20 - Bit Value: 0x1",
+      "opcode": "0x2074",
+      "parameter_length": 2,
+      "parameters_hex": "20 01"
+    },
+    {
+      "time": "Dec 13 22:36:05.659",
+      "kind": "event",
+      "label": "Command Complete [2074] - LE Set Host Feature",
+      "event_code": "0x0E",
+      "opcode": "0x2074",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.659",
+      "kind": "command",
+      "label": "LE Set Host Feature - Bit Number: 0x26 - Bit Value: 0x1",
+      "opcode": "0x2074",
+      "parameter_length": 2,
+      "parameters_hex": "26 01"
+    },
+    {
+      "time": "Dec 13 22:36:05.660",
+      "kind": "event",
+      "label": "Command Complete [2074] - LE Set Host Feature",
+      "event_code": "0x0E",
+      "opcode": "0x2074",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.660",
+      "kind": "command",
+      "label": "LE Set Default Subrating - 0x1/0x23",
+      "opcode": "0x207D",
+      "parameter_length": 10,
+      "parameters_hex": "01 00 23 00 06 00 00 00 80 0C"
+    },
+    {
+      "time": "Dec 13 22:36:05.661",
+      "kind": "event",
+      "label": "Command Complete [207D] - LE Set Default Subrating",
+      "event_code": "0x0E",
+      "opcode": "0x207D",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.661",
+      "kind": "command",
+      "label": "Host Buffer Size",
+      "opcode": "0x0C33",
+      "parameter_length": 7,
+      "parameters_hex": "01 04 FF 01 00 01 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.662",
+      "kind": "event",
+      "label": "Command Complete [0C33] - Host Buffer Size",
+      "event_code": "0x0E",
+      "opcode": "0x0C33",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.662",
+      "kind": "command",
+      "label": "Set Host Controller To Host Flow Control",
+      "opcode": "0x0C31",
+      "parameter_length": 1,
+      "parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.663",
+      "kind": "event",
+      "label": "Command Complete [0C31] - Set Host Controller To Host Flow Control",
+      "event_code": "0x0E",
+      "opcode": "0x0C31",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.667",
+      "kind": "command",
+      "label": "Write Secure Connections Host Support",
+      "opcode": "0x0C7A",
+      "parameter_length": 1,
+      "parameters_hex": "01"
+    },
+    {
+      "time": "Dec 13 22:36:05.668",
+      "kind": "event",
+      "label": "Command Complete [0C7A] - Write Secure Connections Host Support",
+      "event_code": "0x0E",
+      "opcode": "0x0C7A",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.668",
+      "kind": "command",
+      "label": "Write Default Link Policy Settings",
+      "opcode": "0x080F",
+      "parameter_length": 2,
+      "parameters_hex": "05 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.670",
+      "kind": "event",
+      "label": "Command Complete [080F] - Write Default Link Policy Settings",
+      "event_code": "0x0E",
+      "opcode": "0x080F",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.670",
+      "kind": "command",
+      "label": "Write Connection Accept Timeout - 5.06 s",
+      "opcode": "0x0C16",
+      "parameter_length": 2,
+      "parameters_hex": "A0 1F"
+    },
+    {
+      "time": "Dec 13 22:36:05.671",
+      "kind": "event",
+      "label": "Command Complete [0C16] - Write Connection Accept Timeout",
+      "event_code": "0x0E",
+      "opcode": "0x0C16",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.671",
+      "kind": "command",
+      "label": "Write Page Timeout - 5.12 s",
+      "opcode": "0x0C18",
+      "parameter_length": 2,
+      "parameters_hex": "00 20"
+    },
+    {
+      "time": "Dec 13 22:36:05.672",
+      "kind": "event",
+      "label": "Command Complete [0C18] - Write Page Timeout",
+      "event_code": "0x0E",
+      "opcode": "0x0C18",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.672",
+      "kind": "command",
+      "label": "Write Page Scan Activity - 11.25/1280 (ms)",
+      "opcode": "0x0C1C",
+      "parameter_length": 4,
+      "parameters_hex": "00 08 12 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.674",
+      "kind": "event",
+      "label": "Command Complete [0C1C] - Write Page Scan Activity",
+      "event_code": "0x0E",
+      "opcode": "0x0C1C",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.674",
+      "kind": "command",
+      "label": "Write Inquiry Scan Activity - 11.25/1280 (ms)",
+      "opcode": "0x0C1E",
+      "parameter_length": 4,
+      "parameters_hex": "00 08 12 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.674",
+      "kind": "event",
+      "label": "Command Complete [0C1E] - Write Inquiry Scan Activity",
+      "event_code": "0x0E",
+      "opcode": "0x0C1E",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.674",
+      "kind": "command",
+      "label": "Write Voice Setting",
+      "opcode": "0x0C26",
+      "parameter_length": 2,
+      "parameters_hex": "60 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.675",
+      "kind": "event",
+      "label": "Command Complete [0C26] - Write Voice Setting",
+      "event_code": "0x0E",
+      "opcode": "0x0C26",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.675",
+      "kind": "command",
+      "label": "Write Num Broadcast Retransmissions",
+      "opcode": "0x0C2A",
+      "parameter_length": 1,
+      "parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.676",
+      "kind": "event",
+      "label": "Command Complete [0C2A] - Write Num Broadcast Retransmissions",
+      "event_code": "0x0E",
+      "opcode": "0x0C2A",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.676",
+      "kind": "command",
+      "label": "Write SCO Flow Control Enable",
+      "opcode": "0x0C2F",
+      "parameter_length": 1,
+      "parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.677",
+      "kind": "event",
+      "label": "Command Complete [0C2F] - Write SCO Flow Control Enable",
+      "event_code": "0x0E",
+      "opcode": "0x0C2F",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.677",
+      "kind": "command",
+      "label": "Write Inquiry Scan Type",
+      "opcode": "0x0C43",
+      "parameter_length": 1,
+      "parameters_hex": "01"
+    },
+    {
+      "time": "Dec 13 22:36:05.678",
+      "kind": "event",
+      "label": "Command Complete [0C43] - Write Inquiry Scan Type",
+      "event_code": "0x0E",
+      "opcode": "0x0C43",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.678",
+      "kind": "command",
+      "label": "Write Inquiry Mode",
+      "opcode": "0x0C45",
+      "parameter_length": 1,
+      "parameters_hex": "02"
+    },
+    {
+      "time": "Dec 13 22:36:05.679",
+      "kind": "event",
+      "label": "Command Complete [0C45] - Write Inquiry Mode",
+      "event_code": "0x0E",
+      "opcode": "0x0C45",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.680",
+      "kind": "command",
+      "label": "Write Page Scan Type",
+      "opcode": "0x0C47",
+      "parameter_length": 1,
+      "parameters_hex": "01"
+    },
+    {
+      "time": "Dec 13 22:36:05.680",
+      "kind": "event",
+      "label": "Command Complete [0C47] - Write Page Scan Type",
+      "event_code": "0x0E",
+      "opcode": "0x0C47",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.680",
+      "kind": "command",
+      "label": "Write AFH Channel Assessment Mode",
+      "opcode": "0x0C49",
+      "parameter_length": 1,
+      "parameters_hex": "01"
+    },
+    {
+      "time": "Dec 13 22:36:05.681",
+      "kind": "event",
+      "label": "Command Complete [0C49] - Write AFH Channel Assessment Mode",
+      "event_code": "0x0E",
+      "opcode": "0x0C49",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.681",
+      "kind": "command",
+      "label": "Change Local Name",
+      "opcode": "0x0C13",
+      "parameter_length": 248,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.682",
+      "kind": "event",
+      "label": "Command Complete [0C13] - Change Local Name",
+      "event_code": "0x0E",
+      "opcode": "0x0C13",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.683",
+      "kind": "command",
+      "label": "Write Extended Inquiry Response",
+      "opcode": "0x0C52",
+      "parameter_length": 241,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.684",
+      "kind": "event",
+      "label": "Command Complete [0C52] - Write Extended Inquiry Response",
+      "event_code": "0x0E",
+      "opcode": "0x0C52",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.684",
+      "kind": "command",
+      "label": "Write Class Of Device",
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.685",
+      "kind": "event",
+      "label": "Command Complete [0C24] - Write Class Of Device",
+      "event_code": "0x0E",
+      "opcode": "0x0C24",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.686",
+      "kind": "command",
+      "label": "Vendor Specific Command",
+      "opcode": "0xFD3C",
+      "parameter_length": 8,
+      "parameters_hex": "FF 59 01 38 E9 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.686",
+      "kind": "event",
+      "label": "Command Status [FD3C] -",
+      "event_code": "0x0F",
+      "opcode": "0xFD3C",
+      "command_credits": 1,
+      "status": "0x0C"
+    },
+    {
+      "time": "Dec 13 22:36:05.715",
+      "kind": "command",
+      "label": "Write Class Of Device",
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 10"
+    },
+    {
+      "time": "Dec 13 22:36:05.716",
+      "kind": "event",
+      "label": "Command Complete [0C24] - Write Class Of Device",
+      "event_code": "0x0E",
+      "opcode": "0x0C24",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.716",
+      "kind": "command",
+      "label": "Write Class Of Device",
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 38"
+    },
+    {
+      "time": "Dec 13 22:36:05.717",
+      "kind": "event",
+      "label": "Command Complete [0C24] - Write Class Of Device",
+      "event_code": "0x0E",
+      "opcode": "0x0C24",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.737",
+      "kind": "command",
+      "label": "Read Maximum Advertising Data Length",
+      "opcode": "0x203A",
+      "parameter_length": 0,
+      "parameters_hex": ""
+    },
+    {
+      "time": "Dec 13 22:36:05.738",
+      "kind": "event",
+      "label": "Command Complete [203A] - Read Maximum Advertising Data Length",
+      "event_code": "0x0E",
+      "opcode": "0x203A",
+      "command_credits": 1,
+      "return_parameters_hex": "00 A0 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.738",
+      "kind": "command",
+      "label": "Set Advertising Set Random Address - ADV Handle: 0x0 - <ADDR_REDACTED>",
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters": "random-address-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.741",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.741",
+      "kind": "command",
+      "label": "Set Advertising Set Random Address - ADV Handle: 0x2 - <ADDR_REDACTED>",
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters": "random-address-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.742",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.742",
+      "kind": "command",
+      "label": "LE Set Random Address - <ADDR_REDACTED>",
+      "opcode": "0x2005",
+      "parameter_length": 6,
+      "parameters": "random-address-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.743",
+      "kind": "event",
+      "label": "Command Complete [2005] - LE Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2005",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.769",
+      "kind": "command",
+      "label": "Set Extended Scan Parameters - Random - 1M: Passive 30/300 ms",
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 E0 01 30 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.771",
+      "kind": "event",
+      "label": "Command Complete [2041] - Set Extended Scan Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2041",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.771",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Enabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.781",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.789",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Disabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "00 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.796",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x2 - SID: 2",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.797",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.797",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x2",
+      "opcode": "0x2037",
+      "parameter_length": 21,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.798",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.799",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.799",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x2",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.802",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.803",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.804",
+      "kind": "command",
+      "label": "Set Ext Advertising Disabled",
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.804",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.810",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x2 - SID: 2",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.811",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.811",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x2",
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.812",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.812",
+      "kind": "command",
+      "label": "Set Extended Scan Parameters - Random - 1M: Passive 30/300 ms",
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 E0 01 30 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.813",
+      "kind": "event",
+      "label": "Command Complete [2041] - Set Extended Scan Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2041",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.813",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x2",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.814",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.814",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Enabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.814",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 2000ms/2000ms - Handle: 0x3 - SID: 3",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.815",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.815",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x3",
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.816",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.817",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.817",
+      "kind": "command",
+      "label": "Set Advertising Set Random Address - ADV Handle: 0x3 - <ADDR_REDACTED>",
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters": "random-address-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.818",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.819",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Disabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "00 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.819",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.819",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x3",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.847",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.848",
+      "kind": "command",
+      "label": "Set Ext Advertising Disabled",
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.848",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.849",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.852",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 30ms/30ms - Handle: 0x0 - SID: 0",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "00 13 00 30 00 00 30 00 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.852",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.852",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x0",
+      "opcode": "0x2037",
+      "parameter_length": 35,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.853",
+      "kind": "event",
+      "label": "Command Complete [2035] - Set Advertising Set Random Address",
+      "event_code": "0x0E",
+      "opcode": "0x2035",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.853",
+      "kind": "command",
+      "label": "Set Extended Scan Parameters - Random - 1M: Passive 30/60 ms",
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 60 00 30 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.854",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.854",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x0",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.855",
+      "kind": "event",
+      "label": "Command Complete [2041] - Set Extended Scan Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2041",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.855",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Enabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.856",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.856",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x2 - SID: 2",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.857",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.857",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x2",
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.858",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.858",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x2",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.859",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.889",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.889",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 2000ms/2000ms - Handle: 0x3 - SID: 3",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.890",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:05.890",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x3",
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:05.891",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:05.891",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x3",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:05.892",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.116",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Disabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "00 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.130",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.133",
+      "kind": "command",
+      "label": "Set Extended Scan Parameters - Random - 1M: Passive 30/60 ms",
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 60 00 30 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.134",
+      "kind": "event",
+      "label": "Command Complete [2041] - Set Extended Scan Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2041",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.134",
+      "kind": "command",
+      "label": "Set Extended Scan Enabled - Enabled",
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.135",
+      "kind": "event",
+      "label": "Command Complete [2042] - Set Extended Scan Enabled",
+      "event_code": "0x0E",
+      "opcode": "0x2042",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.725",
+      "kind": "command",
+      "label": "Set Ext Advertising Disabled",
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.726",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.727",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 30ms/30ms - Handle: 0x0 - SID: 0",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "00 13 00 30 00 00 30 00 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.728",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:06.728",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x0",
+      "opcode": "0x2037",
+      "parameter_length": 35,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:06.729",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.729",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x0",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.731",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.731",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x2 - SID: 2",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.731",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:06.731",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x2",
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:06.733",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.733",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x2",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.734",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.734",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 2000ms/2000ms - Handle: 0x3 - SID: 3",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.735",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:06.735",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x3",
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:06.736",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:06.736",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x3",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:06.765",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.726",
+      "kind": "command",
+      "label": "Set Ext Advertising Disabled",
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.743",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.744",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x0 - SID: 0",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "00 13 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.744",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:08.744",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x0",
+      "opcode": "0x2037",
+      "parameter_length": 35,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:08.745",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.745",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x0",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.749",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.749",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 181.25ms/181.25ms - Handle: 0x2 - SID: 2",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.750",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:08.750",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x2",
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:08.751",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.751",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x2",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.752",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.752",
+      "kind": "command",
+      "label": "Set Ext ADV Parameters - Min/Max Interval: 2000ms/2000ms - Handle: 0x3 - SID: 3",
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.753",
+      "kind": "event",
+      "label": "Command Complete [2036] - Set Ext ADV Parameters",
+      "event_code": "0x0E",
+      "opcode": "0x2036",
+      "command_credits": 1,
+      "return_parameters_hex": "00 07"
+    },
+    {
+      "time": "Dec 13 22:36:08.753",
+      "kind": "command",
+      "label": "Set Ext ADV Data - ADV Handle: 0x3",
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters": "payload-redacted"
+    },
+    {
+      "time": "Dec 13 22:36:08.754",
+      "kind": "event",
+      "label": "Command Complete [2037] - Set Ext ADV Data",
+      "event_code": "0x0E",
+      "opcode": "0x2037",
+      "command_credits": 1,
+      "return_parameters_hex": "00"
+    },
+    {
+      "time": "Dec 13 22:36:08.754",
+      "kind": "command",
+      "label": "Set Ext Advertising Enabled - Handles: 0x3",
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00"
+    },
+    {
+      "time": "Dec 13 22:36:08.755",
+      "kind": "event",
+      "label": "Command Complete [2039] - Set Ext Advertising",
+      "event_code": "0x0E",
+      "opcode": "0x2039",
+      "command_credits": 2,
+      "return_parameters_hex": "00"
+    }
+  ],
+  "record_counts": {
+    "command:0x080F": 1,
+    "command:0x0C01": 1,
+    "command:0x0C03": 1,
+    "command:0x0C13": 1,
+    "command:0x0C16": 1,
+    "command:0x0C18": 1,
+    "command:0x0C1C": 1,
+    "command:0x0C1E": 1,
+    "command:0x0C24": 3,
+    "command:0x0C26": 1,
+    "command:0x0C2A": 1,
+    "command:0x0C2F": 1,
+    "command:0x0C31": 1,
+    "command:0x0C33": 1,
+    "command:0x0C43": 1,
+    "command:0x0C45": 1,
+    "command:0x0C47": 1,
+    "command:0x0C49": 1,
+    "command:0x0C52": 1,
+    "command:0x0C56": 1,
+    "command:0x0C63": 1,
+    "command:0x0C6D": 1,
+    "command:0x0C7A": 1,
+    "command:0x1001": 1,
+    "command:0x1002": 1,
+    "command:0x1003": 1,
+    "command:0x1004": 1,
+    "command:0x1005": 1,
+    "command:0x1009": 1,
+    "command:0x2001": 1,
+    "command:0x2003": 1,
+    "command:0x2005": 1,
+    "command:0x200F": 1,
+    "command:0x201C": 1,
+    "command:0x2024": 1,
+    "command:0x202F": 1,
+    "command:0x2031": 1,
+    "command:0x2035": 3,
+    "command:0x2036": 12,
+    "command:0x2037": 12,
+    "command:0x2039": 16,
+    "command:0x203A": 1,
+    "command:0x2041": 4,
+    "command:0x2042": 7,
+    "command:0x2060": 1,
+    "command:0x2074": 2,
+    "command:0x207D": 1,
+    "command:0xFD3C": 1,
+    "event:0x080F": 1,
+    "event:0x0C01": 1,
+    "event:0x0C03": 1,
+    "event:0x0C13": 1,
+    "event:0x0C16": 1,
+    "event:0x0C18": 1,
+    "event:0x0C1C": 1,
+    "event:0x0C1E": 1,
+    "event:0x0C24": 3,
+    "event:0x0C26": 1,
+    "event:0x0C2A": 1,
+    "event:0x0C2F": 1,
+    "event:0x0C31": 1,
+    "event:0x0C33": 1,
+    "event:0x0C43": 1,
+    "event:0x0C45": 1,
+    "event:0x0C47": 1,
+    "event:0x0C49": 1,
+    "event:0x0C52": 1,
+    "event:0x0C56": 1,
+    "event:0x0C63": 1,
+    "event:0x0C6D": 1,
+    "event:0x0C7A": 1,
+    "event:0x1001": 1,
+    "event:0x1002": 1,
+    "event:0x1003": 1,
+    "event:0x1004": 1,
+    "event:0x1005": 1,
+    "event:0x1009": 1,
+    "event:0x2001": 2,
+    "event:0x2003": 1,
+    "event:0x2005": 1,
+    "event:0x200F": 1,
+    "event:0x201C": 1,
+    "event:0x2024": 1,
+    "event:0x202F": 1,
+    "event:0x2031": 1,
+    "event:0x2035": 6,
+    "event:0x2036": 12,
+    "event:0x2037": 12,
+    "event:0x2039": 16,
+    "event:0x203A": 1,
+    "event:0x2041": 4,
+    "event:0x2042": 7,
+    "event:0x2060": 1,
+    "event:0x2074": 2,
+    "event:0x207D": 1,
+    "event:0xFD3C": 1
+  }
+}

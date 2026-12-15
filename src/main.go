@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
+	"unicode/utf16"
 )
 
 const appVersion = "0.8.1"
@@ -48,6 +50,11 @@ func main() {
 		usbOmitHCIAlt                = flag.Bool("usb-omit-hci-alt1", false, "LOCAL DIAGNOSTIC ONLY: omit optional interface-0 Bulk Serialization alternate setting")
 		usbSCOAsBulk                 = flag.Bool("usb-diagnostic-sco-as-bulk", false, "LOCAL INVALID-PROFILE TEST ONLY: describe active SCO endpoints as Bulk to test UserHCI pipe creation; cannot carry Bluetooth SCO audio")
 		usbLegacyProtocol            = flag.Bool("usb-legacy-device-protocol", false, "LOCAL DIAGNOSTIC ONLY: use the historical Bluetooth USB device protocol value 0x04")
+		cableTapHelper               = flag.String("cable-tap-helper", "", "CoreAudio process-tap input helper executable (macOS 14.2+)")
+		cableCaptureWindow           = flag.Int("cable-monitor-window-seconds", 0, "limit diagnostic audio files to a short rolling window, 1–30 seconds; 0 preserves full captures")
+		audioOnly                    = flag.Bool("audio-only", false, "LOCAL DIAGNOSTIC ONLY: expose configured audio accessories only; suppress keyboard, mouse, and gamepad advertisements")
+		cableRoutesFile              = flag.String("cable-routes-file", "", "JSON routing plan, monitored for live changes")
+		audioCablePairs              = flag.Int("audio-cable-pairs", 0, "LOCAL DIAGNOSTIC ONLY: expose Cable N Input (A2DP output route) and Cable N Output (HFP input route) peers")
 		broadcomTestProfile          = flag.Bool("broadcom-bcm20702-test-profile", false, "LOCAL TEST ONLY: advertise a Broadcom BCM20702A0 USB identity and HCI vendor commands")
 		csrUSBHCITestProfile         = flag.Bool("csr-usb-hci-test-profile", false, "LOCAL TEST ONLY: advertise CSR 0A12:0001 identity and report CSR manufacturer ID; no CSR firmware is emulated")
 		broadcomStandardClass        = flag.Bool("broadcom-standard-device-class", false, "LOCAL TEST ONLY: use Bluetooth USB device class E0/01/01 with the Broadcom test VID/PID")
@@ -56,9 +63,12 @@ func main() {
 		intelBulkAltTest             = flag.Bool("intel-usb-bulk-alt-test-profile", false, "LOCAL TEST ONLY: add optional USB HCI Bulk Serialization alternate to an Intel identity or descriptor clone")
 		intelReferenceDescriptorTest = flag.Bool("intel-reference-descriptors-test-profile", false, "LOCAL TEST ONLY: use this Mac's captured Intel USB descriptors with the project's VID/PID to avoid IntelBluetoothFirmware VID/PID matching")
 		internalBTProductNameTest    = flag.Bool("usb-internal-bt-product-name-test-profile", false, "LOCAL TEST ONLY: report the internal Bluetooth USB Host Controller product string on a generic or exact Intel-descriptor clone")
-		usbTestProductID             = flag.Int("usb-test-product-id", -1, "LOCAL GENERIC-ID TEST ONLY: override product ID on the Intel-descriptor clone")
-		intelHCIResponseTest         = flag.Bool("intel-hci-response-test-profile", false, "LOCAL TEST ONLY: use the partial log-derived Intel HCI response profile with an Intel descriptor test profile")
+		usbTestProductName           = flag.String("usb-test-product-name", "", "LOCAL TEST ONLY: set a custom product string on an Intel descriptor test profile to compare bluetoothd internal/external classification")
+		usbTestVendorID              = flag.Int("usb-test-vendor-id", -1, "LOCAL TEST ONLY: override vendor ID for Intel-descriptor or Broadcom profile experiments")
+		usbTestProductID             = flag.Int("usb-test-product-id", -1, "LOCAL TEST ONLY: override product ID for Intel-descriptor or Broadcom profile experiments")
+		intelHCIResponseTest         = flag.Bool("intel-hci-response-test-profile", false, "LOCAL TEST ONLY: use the capture-backed Intel HCI response profile with an Intel descriptor test profile")
 		scoTestTone                  = flag.Bool("sco-test-tone", false, "emit an opt-in 440 Hz, 16-bit PCM HCI tone over an active SCO link")
+		scoInputTestTone             = flag.Bool("sco-input-test-tone", false, "LOCAL DIAGNOSTIC ONLY: emit an opt-in 440 Hz HCI SCO-IN signal for measuring the macOS Bluetooth microphone input")
 		licenses                     = flag.Bool("licenses", false, "show embedded usbip-win2 license")
 		selftest                     = flag.Bool("selftest", false, "run protocol self-test")
 		scoUSBIPSmoke                = flag.Bool("sco-usbip-smoke", false, "run an entitlement-free USB/IP SCO-to-PCM audio smoke test")
@@ -72,7 +82,12 @@ func main() {
 		scoAudioHelper               = flag.String("sco-audio-helper", "", "path to the bidirectional SCO-Audio-Bridge.app executable")
 		scoPlay                      = flag.Bool("sco-play", false, "play the USB/IP SCO smoke-test WAV through the default macOS output")
 		verbose                      = flag.Bool("verbose", false, "verbose protocol logging")
+		ownerPID                     = flag.Int("owner-pid", 0, "stop this server when its launching process exits")
 		autoAttach                   = flag.Bool("auto-attach", false, "attach radio 1-1 automatically (console mode)")
+		autoConnect                  = flag.Bool("auto-connect", false, "after radio 1-1 is imported, connect to the configured virtual audio peer and query SDP (macOS only)")
+		manualConnect                = flag.Bool("manual-connect", false, "disable config-file auto-connect for this run")
+		autoConnectAddress           = flag.String("auto-connect-address", "", "override the BD_ADDR used by --auto-connect (default: configured audio accessory)")
+		autoConnectOutputName        = flag.String("auto-connect-output-name", "", "after successful A2DP SDP discovery, select this Core Audio output (defaults to the configured audio accessory name)")
 		output                       = flag.String("output", "", "directory for captured Bluetooth media and logs")
 		console                      = flag.Bool("console", false, "run without the graphical user interface")
 		driverInstallWorker          = flag.Bool("driver-install-worker", false, "internal: install embedded USB/IP drivers")
@@ -142,6 +157,77 @@ func main() {
 	}
 
 	loadConfig()
+	appConfig := getCurrentConfig()
+	if *audioCablePairs > 0 {
+		var err error
+		appConfig, err = audioCablePairConfig(*audioCablePairs)
+		if err != nil {
+			log.Fatal(err)
+		}
+		setCurrentConfig(appConfig)
+		log.Printf("Split Bluetooth audio-cable profile enabled: %d A2DP output and %d HFP input peers", *audioCablePairs, *audioCablePairs)
+		for _, device := range appConfig.Devices {
+			log.Printf("Audio cable peer: %s kind=%s address=%s cable=%d", device.Name, device.Kind, device.Address, device.CableIndex)
+		}
+	}
+	connectOnImport := appConfig.AutoConnect || *autoConnect
+	if *manualConnect {
+		connectOnImport = false
+	}
+	connectAddress := appConfig.AutoConnectAddress
+	connectOutputName := appConfig.AutoConnectOutputName
+	if *autoConnectAddress != "" {
+		connectAddress = *autoConnectAddress
+	}
+	if *autoConnectOutputName != "" {
+		connectOutputName = *autoConnectOutputName
+	}
+	if connectAddress == "" {
+		for _, device := range enabledAccessories(appConfig) {
+			switch device.Kind {
+			case DeviceAudioHeadset, DeviceAudioSpeaker, DeviceAudioHandsFree:
+				connectAddress = device.Address
+				break
+			}
+			if connectAddress != "" {
+				break
+			}
+		}
+	}
+	if connectOutputName == "" {
+		for _, device := range enabledAccessories(appConfig) {
+			if device.Address == connectAddress {
+				switch device.Kind {
+				case DeviceAudioHeadset, DeviceAudioSpeaker, DeviceAudioHandsFree:
+					connectOutputName = device.Name
+				}
+			}
+			if connectOutputName != "" {
+				break
+			}
+		}
+	}
+	if connectOnImport && connectAddress == "" {
+		log.Fatal("auto-connect requested, but no enabled audio accessory has a Bluetooth address")
+	}
+	if connectOnImport {
+		if _, err := parseBDAddr(connectAddress); err != nil {
+			log.Fatalf("invalid auto-connect address %q: %v", connectAddress, err)
+		}
+	}
+	if *audioOnly {
+		cfg := getCurrentConfig()
+		filtered := cfg.Devices[:0]
+		for _, device := range cfg.Devices {
+			switch device.Kind {
+			case DeviceAudioHeadset, DeviceAudioSpeaker, DeviceAudioHandsFree, DeviceAudioLegacy:
+				filtered = append(filtered, device)
+			}
+		}
+		cfg.Devices = filtered
+		setCurrentConfig(cfg)
+		log.Printf("Audio-only diagnostic mode: %d configured audio accessory/ies enabled; HID advertisements suppressed", len(filtered))
+	}
 
 	if runtime.GOOS == "windows" && !*console {
 		if err := runGUI(*listen, *output, *verbose); err != nil {
@@ -194,13 +280,13 @@ func main() {
 	if *intelReferenceDescriptorTest {
 		log.Printf("WARNING: local Intel descriptor-only test enabled with project VID/PID CAFE:4011; never ship this test profile")
 		if *intelHCIResponseTest {
-			log.Printf("Intel reference profile: captured USB descriptors plus only the tested Bulk Serialization alternate; Intel HCI replies are a partial log-derived snapshot, not full controller firmware")
+			log.Printf("Intel reference profile: captured USB descriptors; the optional HCI Bulk Serialization alternate is included only when explicitly selected; HCI replies match the recorded 2026-12-14 exchange, not every controller state")
 		} else {
 			log.Printf("Intel reference profile: exact captured USB descriptors; generic HCI replies remain active")
 		}
 	}
 	if *intelHCIResponseTest {
-		log.Printf("WARNING: local Intel HCI response profile enabled; command bitmap, LE features, and extended page 2 use captured values; other controller replies remain synthetic or generic")
+		log.Printf("WARNING: local Intel HCI response profile enabled; replies match the recorded capture exchange, with a synthetic local address and neutralized private command inputs")
 	}
 	if *usbHCIEventPacket != 16 && *usbHCIEventPacket != 64 {
 		log.Fatalf("invalid --usb-hci-event-max-packet %d (expected 16 or 64)", *usbHCIEventPacket)
@@ -209,6 +295,50 @@ func main() {
 		log.Fatal("USB BCD descriptor values must fit in 16 bits")
 	}
 	server := NewUSBIPServerWithIdentity(*listen, *output, *verbose, speed, *broadcomTestProfile)
+	if *ownerPID > 0 {
+		// A forcibly closed GUI must not leave a listener or audio session behind.
+		go func(parent int) {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for range ticker.C {
+				if os.Getppid() != parent {
+					_ = server.Stop()
+					return
+				}
+			}
+		}(*ownerPID)
+	}
+	if *cableRoutesFile != "" {
+		stopRoutes, err := server.watchCableRoutes(*cableRoutesFile, *audioCablePairs)
+		if err != nil {
+			log.Fatalf("Invalid cable routes: %v", err)
+		}
+		defer stopRoutes()
+		if *cableTapHelper != "" {
+			stopTaps, err := server.startCableTapOutputs(*cableTapHelper, *audioCablePairs)
+			if err != nil {
+				log.Fatalf("CoreAudio cable inputs: %v", err)
+			}
+			defer stopTaps()
+		}
+	} else if *cableTapHelper != "" {
+		log.Fatal("--cable-tap-helper requires --cable-routes-file")
+	}
+	if connectOnImport {
+		if runtime.GOOS != "darwin" {
+			log.Fatal("--auto-connect is supported only on macOS; use the Bluetooth-Connect CLI on the Mac host")
+		}
+		server.SetOnImport(func(busid string) {
+			if busid != "1-1" {
+				return
+			}
+			log.Printf("Auto-connect enabled: will request a macOS baseband connection and SDP query to %s after USB/IP import", connectAddress)
+			if err := autoConnectBluetoothPeer(connectAddress, connectOutputName); err != nil {
+				log.Printf("Auto-connect attempt failed: %v", err)
+			}
+		})
+		log.Printf("Auto-connect enabled for USB/IP radio 1-1, peer %s; disable with --manual-connect", connectAddress)
+	}
 	if *csrUSBHCITestProfile {
 		for _, device := range server.devices {
 			device.identity = csrUSBHCITestIdentity()
@@ -249,19 +379,43 @@ func main() {
 			device.controllerName = "Intel Descriptor Generic Test Clone"
 			device.serial = ""
 			device.eventPacketSize = 64
-			device.omitBulkSerializationAlt = !(*intelHCIResponseTest || *intelBulkAltTest)
+			// HCI response emulation must not silently change the captured USB
+			// topology. The internal Intel reference has only interface 0 alt 0;
+			// the optional Bulk Serialization alt is a separate A/B test.
+			device.omitBulkSerializationAlt = !*intelBulkAltTest
 		}
-		if *usbTestProductID >= 0 {
-			if !*intelReferenceDescriptorTest || *usbTestProductID > 0xFFFF {
-				log.Fatal("--usb-test-product-id requires --intel-reference-descriptors-test-profile and a 16-bit value")
+		if *usbTestVendorID >= 0 || *usbTestProductID >= 0 {
+			if (!*intelReferenceDescriptorTest && !*broadcomTestProfile) ||
+				*usbTestVendorID > 0xFFFF || *usbTestProductID > 0xFFFF {
+				log.Fatal("test VID/PID overrides require an Intel-descriptor or Broadcom test profile and 16-bit values")
 			}
-			device.identity.ProductID = uint16(*usbTestProductID)
-			device.info.ProductID = uint16(*usbTestProductID)
-			device.product = uint16(*usbTestProductID)
+			if *usbTestVendorID >= 0 {
+				device.identity.VendorID = uint16(*usbTestVendorID)
+				device.info.VendorID = uint16(*usbTestVendorID)
+			}
+			if *usbTestProductID >= 0 {
+				device.identity.ProductID = uint16(*usbTestProductID)
+				device.info.ProductID = uint16(*usbTestProductID)
+				device.product = uint16(*usbTestProductID)
+			}
 		}
 		if *internalBTProductNameTest {
 			if !*intelReferenceDescriptorTest && !*intelUSBIdentityTest {
 				log.Fatal("--usb-internal-bt-product-name-test-profile requires an Intel descriptor test profile")
+			}
+		}
+		if *usbTestProductName != "" {
+			if !*intelReferenceDescriptorTest && !*intelUSBIdentityTest {
+				log.Fatal("--usb-test-product-name requires an Intel descriptor test profile")
+			}
+			if *internalBTProductNameTest {
+				log.Fatal("--usb-test-product-name cannot be combined with --usb-internal-bt-product-name-test-profile")
+			}
+			if len(utf16.Encode([]rune(*usbTestProductName))) > 126 {
+				log.Fatal("--usb-test-product-name exceeds the USB string descriptor limit of 126 UTF-16 code units")
+			}
+			if *usbOmitStrings {
+				log.Fatal("--usb-test-product-name cannot be combined with --usb-omit-device-strings")
 			}
 		}
 		if *intelHCIResponseTest {
@@ -291,6 +445,17 @@ func main() {
 			// product name with both generic and exact 8087:0032 identities.
 			device.identity.ProductIndex = 1
 			device.identity.Product = "Bluetooth USB Host Controller"
+			device.hci.SetInternalNameVSCProfile(true)
+			log.Printf("LOCAL TEST ONLY: enabling internal-product-name VSC test mode; FC79 is synthetic and FCFE defaults to parser-progress candidate 00:04:00:02 (not hardware-captured)")
+		}
+		if *usbTestProductName != "" {
+			device.identity.ProductIndex = 1
+			device.identity.Product = *usbTestProductName
+			if *usbTestProductName == "Bluetooth USB Host Controller" {
+				device.hci.SetInternalNameVSCProfile(true)
+				log.Printf("LOCAL TEST ONLY: enabling internal-product-name VSC test mode; FC79 is synthetic and FCFE defaults to parser-progress candidate 00:04:00:02 (not hardware-captured)")
+			}
+			log.Printf("LOCAL TEST ONLY: USB product string set to %q", device.identity.Product)
 		}
 		if *intelBulkAltTest {
 			if !*intelUSBIdentityTest && !*intelReferenceDescriptorTest {
@@ -351,11 +516,25 @@ func main() {
 		if *intelUSBIdentityTest || *intelReferenceDescriptorTest {
 			// These values are the remaining tested Intel HCI descriptor fields.
 			device.eventPacketSize = 64
-			device.omitBulkSerializationAlt = !(*intelHCIResponseTest || *intelBulkAltTest)
+			// Keep the captured Intel topology byte-for-byte by default. Select
+			// interface 0 alt 1 only through --intel-usb-bulk-alt-test-profile.
+			device.omitBulkSerializationAlt = !*intelBulkAltTest
 		}
 	}
+	if *cableCaptureWindow < 0 || *cableCaptureWindow > 30 {
+		log.Fatal("cable monitor window must be between 0 and 30 seconds")
+	}
+	server.SetCableCaptureWindow(*cableCaptureWindow)
 	server.SetSCOTestTone(*scoTestTone)
-	if runtime.GOOS == "darwin" {
+	server.SetSCOInputTestTone(*scoInputTestTone)
+	if *scoInputTestTone {
+		log.Printf("SCO-IN measurement fixture enabled: virtual headset microphone emits a 440 Hz signal; this is not live microphone audio")
+	}
+	if *audioCablePairs > 0 {
+		// Cable pairs route decoded A2DP PCM directly to the paired HFP
+		// microphone in memory. They do not use the Mac's physical audio I/O.
+		log.Printf("Bluetooth cable audio routing enabled for %d pair(s); no host audio bridge required", *audioCablePairs)
+	} else if runtime.GOOS == "darwin" {
 		helper := *scoAudioHelper
 		if helper == "" {
 			helper = locateSCOAudioBridgeHelper()
@@ -369,7 +548,7 @@ func main() {
 			})
 			log.Printf("Core Audio HFP bridge enabled: %s", helper)
 		} else {
-			log.Printf("Core Audio HFP bridge unavailable; build tools/Build-SCO-Audio-Bridge.sh or pass --sco-audio-helper")
+			log.Printf("Core Audio HFP/A2DP bridge unavailable: no bundled helper found; provide a built helper with --sco-audio-helper")
 		}
 	}
 	scheduleAutoAttach(*autoAttach)

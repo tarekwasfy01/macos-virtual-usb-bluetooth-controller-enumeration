@@ -24,15 +24,19 @@ const (
 )
 
 type DeviceConfig struct {
-	ID      int        `json:"id"`
-	Enabled bool       `json:"enabled"`
-	Name    string     `json:"name"`
-	Address string     `json:"address"`
-	Kind    DeviceKind `json:"kind"`
+	ID         int        `json:"id"`
+	Enabled    bool       `json:"enabled"`
+	Name       string     `json:"name"`
+	Address    string     `json:"address"`
+	Kind       DeviceKind `json:"kind"`
+	CableIndex int        `json:"cable_index,omitempty"`
 }
 
 type AppConfig struct {
-	Devices []DeviceConfig `json:"devices"`
+	Devices               []DeviceConfig `json:"devices"`
+	AutoConnect           bool           `json:"auto_connect,omitempty"`
+	AutoConnectAddress    string         `json:"auto_connect_address,omitempty"`
+	AutoConnectOutputName string         `json:"auto_connect_output_name,omitempty"`
 }
 
 var configMu sync.RWMutex
@@ -89,6 +93,11 @@ func saveConfig(cfg AppConfig) error {
 }
 
 func normalizeConfig(cfg *AppConfig) {
+	if cfg.AutoConnectAddress != "" {
+		if _, err := parseBDAddr(cfg.AutoConnectAddress); err == nil {
+			cfg.AutoConnectAddress = strings.ToUpper(cfg.AutoConnectAddress)
+		}
+	}
 	used := map[int]bool{}
 	next := 1
 	for i := range cfg.Devices {
@@ -126,7 +135,8 @@ func setCurrentConfig(cfg AppConfig) {
 func getCurrentConfig() AppConfig {
 	configMu.RLock()
 	defer configMu.RUnlock()
-	out := AppConfig{Devices: append([]DeviceConfig(nil), currentConfig.Devices...)}
+	out := currentConfig
+	out.Devices = append([]DeviceConfig(nil), currentConfig.Devices...)
 	return out
 }
 
@@ -144,6 +154,7 @@ func enabledAccessories(cfg AppConfig) []Accessory {
 			continue
 		}
 		a := NewAccessoryTyped(d.Address, d.Name, d.ID, d.Kind)
+		a.CableIndex = d.CableIndex
 		out = append(out, a)
 	}
 	return out

@@ -109,6 +109,8 @@ func hfpRecord(a Accessory) sdpRecord {
 	handle := uint32(0x10000 + a.Index*16 + 2)
 	return makeRecord(handle, []sdpAttribute{
 		{0x0000, deUint32(handle)},
+		// The emulator sends HFP AT commands as the remote Hands-Free unit
+		// (HF); macOS is the Audio Gateway (AG).
 		{0x0001, deSeq(deUUID16(0x111E), deUUID16(0x1203))}, // Handsfree + Generic Audio
 		{0x0004, deSeq(
 			deSeq(deUUID16(0x0100)),

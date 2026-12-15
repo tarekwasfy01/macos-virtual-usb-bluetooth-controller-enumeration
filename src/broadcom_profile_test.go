@@ -51,6 +51,44 @@ func TestCSRUSBHCITestIdentityAndVersionManufacturer(t *testing.T) {
 	}
 }
 
+func TestInternalNameLEMetaResponsesMatchPublishedTrace(t *testing.T) {
+	cases := []struct {
+		name   string
+		params []byte
+		want   []byte
+	}{
+		{"enable-features", []byte{0x01, 0x01, 0x10, 0x04, 0x00}, []byte{0x0E, 0x05, 0x01, 0xE9, 0xFC, 0x00, 0x01}},
+		{"reset-advertising-matching-rules", []byte{0x1E}, []byte{0x0E, 0x07, 0x01, 0xE9, 0xFC, 0x00, 0x1E, 0x64, 0x64}},
+		{"add-matching-rule-unsupported", append([]byte{0x32, 0x02}, make([]byte, 52)...), []byte{0x0E, 0x05, 0x01, 0xE9, 0xFC, 0x11, 0x32}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var events [][]byte
+			h := NewHCIController("02:00:00:BA:00:11", "Intel reference", t.TempDir(), false, nil,
+				func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+			h.SetIntelTestProfile(true)
+			h.SetInternalNameVSCProfile(true)
+			command := append([]byte{0xE9, 0xFC, byte(len(tc.params))}, tc.params...)
+			h.HandleCommand(command)
+			if len(events) != 1 || !bytes.Equal(events[0], tc.want) {
+				t.Fatalf("FCE9 response=% X, want % X", events, tc.want)
+			}
+		})
+	}
+}
+
+func TestFCE9KnownRepliesStayScopedToInternalNameProfile(t *testing.T) {
+	var events [][]byte
+	h := NewHCIController("02:00:00:BA:00:11", "generic", t.TempDir(), false, nil,
+		func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+	h.SetIntelTestProfile(true)
+	h.HandleCommand([]byte{0xE9, 0xFC, 0x01, 0x1E})
+	want := []byte{0x0E, 0x04, 0x01, 0xE9, 0xFC, 0x01}
+	if len(events) != 1 || !bytes.Equal(events[0], want) {
+		t.Fatalf("unscoped FCE9 response=% X, want conservative Unknown HCI Command % X", events, want)
+	}
+}
+
 func TestCSR8510ReferenceDescriptors(t *testing.T) {
 	identity := csrUSBHCITestIdentity()
 	if identity.VendorID != 0x0A12 || identity.ProductID != 0x0001 ||
@@ -307,5 +345,40 @@ func TestBroadcomVendorCommandsAreConsistentWithAdvertisedManufacturer(t *testin
 	}
 	if got := len(events[4]) - 5; got != 5 { // status + four bytes
 		t.Fatalf("FC5A response parameter length=%d, want 5", got)
+	}
+}
+
+func TestBroadcomReadLocalFirmwareInfoModeResponse(t *testing.T) {
+	tests := []struct {
+		name   string
+		params []byte
+		want   []byte
+	}{
+		{"unknown command fallback for Apple-only query", []byte{0x04}, []byte{0x0E, 0x04, 0x01, 0xFE, 0xFC, 0x01}},
+		{"unsupported selector", []byte{0x03}, []byte{0x0E, 0x04, 0x01, 0xFE, 0xFC, 0x01}},
+		{"missing selector", nil, []byte{0x0E, 0x04, 0x01, 0xFE, 0xFC, 0x12}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var events [][]byte
+			hci := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
+				func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+			hci.HandleCommand(append([]byte{0xFE, 0xFC, byte(len(tt.params))}, tt.params...))
+			if len(events) != 1 || !bytes.Equal(events[0], tt.want) {
+				t.Fatalf("FCFE response=% X, want % X", events, tt.want)
+			}
+		})
+	}
+}
+
+func TestBroadcomReadLocalFirmwareInfoResponseOverride(t *testing.T) {
+	t.Setenv("VCOM_BROADCOM_FCFE_RET_HEX", "00:04:00")
+	var events [][]byte
+	hci := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
+		func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+	hci.HandleCommand([]byte{0xFE, 0xFC, 0x01, 0x04})
+	want := []byte{0x0E, 0x06, 0x01, 0xFE, 0xFC, 0x00, 0x04, 0x00}
+	if len(events) != 1 || !bytes.Equal(events[0], want) {
+		t.Fatalf("FCFE override response=% X, want % X", events, want)
 	}
 }

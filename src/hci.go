@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	cryptorand "crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"math"
@@ -15,12 +16,14 @@ import (
 )
 
 type Accessory struct {
-	Address   string
-	AddressLE [6]byte
-	Name      string
-	Index     int
-	Class     [3]byte
-	Kind      DeviceKind
+	Address              string
+	AddressLE            [6]byte
+	Name                 string
+	Index                int
+	CableIndex           int
+	CaptureWindowSeconds int
+	Class                [3]byte
+	Kind                 DeviceKind
 }
 
 func NewAccessory(address, name string, index int) Accessory {
@@ -103,9 +106,12 @@ type HCIHostBufferSize struct {
 type BTConnection struct {
 	Handle                 uint16
 	Accessory              Accessory
+	PacketTypeMask         uint16
+	LinkPolicySettings     uint16
 	L2                     *L2CAPPeer
 	Reassembly             ACLReassembly
 	Authenticated          bool
+	pairingCompleting      bool
 	Encrypted              bool
 	SCOHandle              uint16
 	LinkSupervisionTimeout uint16
@@ -114,6 +120,8 @@ type BTConnection struct {
 	RSSI                   int8
 	LinkQuality            byte
 	scoCapture             *scoWAVCapture
+	scoInputCapture        *scoWAVCapture
+	scoInputDecoder        cvsdDecoder
 	VoiceSetting           uint16
 	scoFormat              scoAudioFormat
 	cvsdEncoder            cvsdEncoder
@@ -157,6 +165,12 @@ type pendingLEConnection struct {
 }
 
 type HCIController struct {
+	captureWindowSeconds int
+	scanMarker           sync.Once
+	initMarkerMu         sync.Mutex
+	initMarkerBits       byte
+	initSeenCommands     map[uint16]bool
+
 	mu                          sync.Mutex
 	addr                        [6]byte
 	name                        string
@@ -170,6 +184,8 @@ type HCIController struct {
 	nextLEHandle                uint16
 	pendingLEConnect            *pendingLEConnection
 	handleByAddress             map[string]uint16
+	pendingClassic              map[string]uint64
+	classicSequence             uint64
 	nextHandle                  uint16
 	inquiryMode                 byte
 	scanEnable                  byte
@@ -193,6 +209,7 @@ type HCIController struct {
 	scoFlowControlEnabled       byte
 	pageScanType                byte
 	afhMode                     byte
+	erroneousDataReporting      byte
 	defaultLinkPolicySettings   uint16
 	leRandomAddress             [6]byte
 	leScanParameters            [7]byte
@@ -225,16 +242,20 @@ type HCIController struct {
 	handleISOData               func([]byte)
 	audioBridgeFactory          func() (SCOAudioBridge, error)
 	audioOutputFactory          func() (AudioPCMOutput, error)
+	cablePCM                    map[int]*cablePCM
+	cableRouter                 *cableRouter
 	scoAlt                      byte
 	scoPacketCount              uint64
 	lastSCOPacket               []byte
 	scoTestTone                 bool
+	scoInputTestTone            bool
 	toneSample                  uint64
 	localName                   [248]byte
 	broadcomTest                bool
 	csrTest                     bool
 	broadcomPCMParams           [5]byte
 	intelTest                   bool
+	internalNameVSC             bool
 	intelEventMask              [8]byte
 	clockEpoch                  time.Time
 	afChannelMap                [10]byte
@@ -249,7 +270,7 @@ func NewHCIController(address, name, output string, verbose bool, accessories []
 		addr: a, name: name, output: output, verbose: verbose,
 		accessories: append([]Accessory(nil), accessories...),
 		byAddress:   make(map[string]Accessory), connections: make(map[uint16]*BTConnection),
-		handleByAddress: make(map[string]uint16), nextHandle: 0x000B,
+		handleByAddress: make(map[string]uint16), pendingClassic: make(map[string]uint64), nextHandle: 0x000B,
 		leConnections: make(map[uint16]*leACLConnection), leHandleByAddress: make(map[string]uint16), nextLEHandle: 0x0200,
 		inquiryMode: 2, authEnable: 1, voiceSetting: 0x0060, numBroadcast: 1,
 		pageScanInterval: 0x0800, pageScanWindow: 0x0012,
@@ -319,6 +340,7 @@ func (h *HCIController) Reset() {
 	var peers []*L2CAPPeer
 	for _, connection := range h.connections {
 		h.closeSCOWAVLocked(connection)
+		h.closeSCOInputWAVLocked(connection)
 		if connection.L2 != nil {
 			peers = append(peers, connection.L2)
 			connection.L2 = nil
@@ -334,6 +356,7 @@ func (h *HCIController) Reset() {
 	h.nextLEHandle = 0x0200
 	h.pendingLEConnect = nil
 	h.handleByAddress = make(map[string]uint16)
+	h.pendingClassic = make(map[string]uint64)
 	h.nextHandle = 0x000B
 	h.inquiryMode = 2
 	h.pageScanInterval = 0x0800
@@ -357,6 +380,7 @@ func (h *HCIController) Reset() {
 	h.scoFlowControlEnabled = 0
 	h.pageScanType = 0
 	h.afhMode = 1
+	h.erroneousDataReporting = 0
 	h.simplePairingMode = 1
 	h.leHostSupport = 1
 	h.simultaneousLE = 1
@@ -445,9 +469,32 @@ func (h *HCIController) SetIntelTestProfile(enabled bool) {
 	h.mu.Unlock()
 }
 
+// SetInternalNameVSCProfile enables the local Broadcom-VSC compatibility path
+// selected by Apple's exact "Bluetooth USB Host Controller" USB product name.
+// It only changes replies to FC79/FCFE/FCE9; it does not change the Intel HCI
+// identity, standard-command replies, USB descriptors, or attach sequence.
+// FC79 has a structurally valid seven-byte Broadcom response fixture. The
+// internal-name diagnostic profile uses the parser-derived FCFE mode=02
+// candidate that advanced the local macOS matrix, not a hardware-captured
+// Broadcom response. VCOM_BROADCOM_FCFE_RET_HEX can override it for experiments.
+func (h *HCIController) SetInternalNameVSCProfile(enabled bool) {
+	h.mu.Lock()
+	h.internalNameVSC = enabled
+	h.mu.Unlock()
+}
+
 func (h *HCIController) SetSCOTestTone(enabled bool) {
 	h.mu.Lock()
 	h.scoTestTone = enabled
+	h.mu.Unlock()
+}
+
+// SetSCOInputTestTone emits a deterministic 440 Hz signal on the controller's
+// SCO IN path, which macOS consumes as the Bluetooth headset microphone.
+// It is disabled by default; it is a measurement fixture, not a real mic feed.
+func (h *HCIController) SetSCOInputTestTone(enabled bool) {
+	h.mu.Lock()
+	h.scoInputTestTone = enabled
 	h.mu.Unlock()
 }
 
@@ -525,8 +572,9 @@ func autoFlushTimeoutStatus(timeout uint16) byte {
 }
 
 func (h *HCIController) emitControllerEvent(code byte, params ...byte) {
-	// Command Complete and Command Status are never controlled by Event_Mask.
-	if code == 0x0E || code == 0x0F {
+	// Command Complete, Command Status and Number Of Completed Packets are
+	// not masked. Dropping 0x13 stalls host ACL flow control after its buffers fill.
+	if code == 0x0E || code == 0x0F || code == 0x13 {
 		h.emitEvent(event(code, params...))
 		return
 	}
@@ -556,19 +604,56 @@ func (h *HCIController) emitControllerEvent(code byte, params ...byte) {
 }
 
 func (h *HCIController) commandComplete(op uint16, ret ...byte) {
+	if h.verbose && op == 0x1002 && len(ret) >= 65 {
+		// Expose only the focused support bits relevant to observed macOS init;
+		// do not dump other controller data into routine logs.
+		bitmap := ret[1:65] // ret[0] is the HCI status byte.
+		h.verbosef("HCI SUPPORTED COMMANDS TX set_event_mask=%t set_event_mask_page2=%t le_set_event_mask=%t write_simple_pairing_mode=%t write_le_host_support=%t le_read_maximum_data_length=%t le_read_buffer_size_v2=%t read_erroneous_data_reporting=%t write_erroneous_data_reporting=%t",
+			bitmap[5]&0x40 != 0, bitmap[22]&0x04 != 0, bitmap[25]&0x01 != 0,
+			bitmap[17]&0x40 != 0, bitmap[24]&0x40 != 0,
+			bitmap[35]&0x08 != 0, bitmap[41]&0x20 != 0,
+			bitmap[18]&0x04 != 0, bitmap[18]&0x08 != 0)
+	}
 	credits := byte(1)
 	if h.intelTest {
 		switch op {
-		case 0x0C03, 0x0C18, 0x0C1C, 0x0C1E, 0x0C43, 0x0C45, 0x0C47, 0x2039:
+		case 0x0C03, 0x0C18, 0x0C1C, 0x0C1E, 0x0C43, 0x0C45, 0x0C47, 0x2039, 0x2042:
 			// These commands were observed returning two command credits on the
-			// built-in 8087:0032 controller. Other responses in that capture
-			// advertised one; this is profile-specific, not a global default.
+			// built-in 8087:0032 controller, including LE Set Extended Scan Enable
+			// (0x2042). Other responses in that capture advertised one; this is
+			// profile-specific, not a global default.
 			credits = 2
 		}
 	}
 	p := []byte{credits, byte(op), byte(op >> 8)}
 	p = append(p, ret...)
 	h.emitEvent(event(0x0E, p...))
+	// Scanning is optional during controller initialization. Track successful
+	// HCI initialization separately so the GUI does not wait for an LE scan
+	// that the host may never request. This is transport evidence only.
+	if h.captureWindowSeconds > 0 && len(ret) > 0 && ret[0] == 0 {
+		h.initMarkerMu.Lock()
+		defer h.initMarkerMu.Unlock()
+		path := filepath.Join(h.output, "controller-hci-ready")
+		switch op {
+		case 0x0C03:
+			h.initMarkerBits = 1
+			_ = os.Remove(path)
+		case 0x1001:
+			if len(ret) >= 9 {
+				h.initMarkerBits |= 2
+			}
+		case 0x1009:
+			if len(ret) >= 7 {
+				h.initMarkerBits |= 4
+			}
+		}
+		if h.initMarkerBits == 7 {
+			if os.WriteFile(path, []byte("reset,version,address\n"), 0600) == nil {
+				h.initMarkerBits = 15
+			}
+		}
+	}
 }
 
 func (h *HCIController) commandStatus(op uint16, status byte) {
@@ -582,6 +667,11 @@ func (h *HCIController) commandStatus(op uint16, status byte) {
 func supportedCommandBitmap() [64]byte {
 	var supported [64]byte
 	for _, bit := range [][2]byte{
+		{0, 6},  // HCI_Change_Connection_Packet_Type
+		{4, 7},  // HCI_Role_Discovery
+		{5, 1},  // HCI_Read_Link_Policy_Settings
+		{5, 2},  // HCI_Write_Link_Policy_Settings
+		{5, 6},  // HCI_Set_Event_Mask (mandatory Controller & Baseband command)
 		{5, 7},  // HCI_Reset
 		{7, 1},  // HCI_Read_Local_Name
 		{14, 3}, // HCI_Read_Local_Version_Information
@@ -589,8 +679,16 @@ func supportedCommandBitmap() [64]byte {
 		{14, 6}, // HCI_Read_Local_Extended_Features
 		{14, 7}, // HCI_Read_Buffer_Size
 		{15, 1}, // HCI_Read_BD_ADDR
+		{18, 2}, // HCI_Read_Default_Erroneous_Data_Reporting
+		{18, 3}, // HCI_Write_Default_Erroneous_Data_Reporting
+		{17, 6}, // HCI_Write_Simple_Pairing_Mode (implemented below)
+		{22, 2}, // HCI_Set_Event_Mask_Page_2 (implemented below)
+		{25, 0}, // HCI_LE_Set_Event_Mask (implemented below)
 		{25, 1}, // HCI_LE_Read_Buffer_Size [v1]
 		{25, 2}, // HCI_LE_Read_Local_Supported_Features_Page_0
+		{28, 3}, // HCI_LE_Read_Supported_States (mandatory LE Controller command)
+		{26, 6}, // HCI_LE_Read_Filter_Accept_List_Size (captured on built-in Intel)
+		{24, 6}, // HCI_Write_LE_Host_Support (0x0C6D; captured on built-in Intel)
 	} {
 		supported[bit[0]] |= 1 << bit[1]
 	}
@@ -626,6 +724,7 @@ func hciCommandParameterLength(op uint16) (int, bool) {
 		0x0C51, // Read Extended Inquiry Response
 		0x0C55, // Read Simple Pairing Mode
 		0x0C58, // Read Inquiry Response Transmit Power Level
+		0x0C5A, // Read Default Erroneous Data Reporting
 		0x0C6C, // Read LE Host Support
 		0x0C79, // Read Secure Connections Host Support
 		0x2002, // LE Read Buffer Size
@@ -638,6 +737,8 @@ func hciCommandParameterLength(op uint16) (int, bool) {
 		return 0, true
 	case 0x2065: // LE Remove CIG
 		return 1, true
+	case 0x040F: // Change Connection Packet Type
+		return 4, true
 	case 0x200D: // LE Create Connection
 		return 25, true
 	case 0x206F: // LE Remove ISO Data Path
@@ -675,8 +776,12 @@ func hciCommandParameterLength(op uint16) (int, bool) {
 		return 248, true
 	case 0x0C16, // Write Connection Accept Timeout
 		0x0C18, // Write Page Timeout
+		0x0809, // Role Discovery
+		0x080C, // Read Link Policy Settings
 		0x080F: // Write Default Link Policy Settings
 		return 2, true
+	case 0x080D: // Write Link Policy Settings
+		return 4, true
 	case 0x0C31: // Set Controller To Host Flow Control
 		return 1, true
 	case 0x0C33: // Host Buffer Size
@@ -706,6 +811,7 @@ func hciCommandParameterLength(op uint16) (int, bool) {
 		0x0C45, // Write Inquiry Mode
 		0x0C47, // Write Page Scan Type
 		0x0C49, // Write AFH Channel Assessment Mode
+		0x0C5B, // Write Default Erroneous Data Reporting
 		0x0C56, // Write Simple Pairing Mode
 		0x0C7A: // Write Secure Connections Host Support
 		return 1, true
@@ -764,10 +870,9 @@ var intelObservedLEBufferSizeV2 = [6]byte{0xFB, 0, 0x03, 0xF8, 0, 0x08}
 var intelObservedLEMaximumDataLength = [8]byte{0xFB, 0, 0x90, 0x0A, 0xFB, 0, 0x90, 0x0A}
 var intelObservedLESupportedStates = [8]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x03, 0, 0}
 
-// system_profiler reported this address for the built-in 8087:0032 controller.
-// It is useful for a local identity-clone probe, but it is not a captured
-// Read_BD_ADDR response; keep that provenance explicit in tests and docs.
-var intelReportedAdapterAddress = [6]byte{0x63, 0xEC, 0xC2, 0xAA, 0xB3, 0xFC}
+// Use a synthetic locally administered address in the Intel response fixture.
+// Never publish or reuse the test Mac controller's physical BD_ADDR.
+var intelReportedAdapterAddress = [6]byte{0x01, 0x00, 0x00, 0x00, 0x00, 0x02}
 
 func (h *HCIController) verbosef(format string, args ...any) {
 	if h.verbose {
@@ -789,6 +894,22 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		return
 	}
 	p := packet[3 : 3+n]
+	if h.captureWindowSeconds > 0 {
+		// Record only opcode numbers, never command payloads or addresses.
+		h.initMarkerMu.Lock()
+		if h.initSeenCommands == nil {
+			h.initSeenCommands = make(map[uint16]bool)
+		}
+		if !h.initSeenCommands[op] {
+			h.initSeenCommands[op] = true
+			path := filepath.Join(h.output, "hci-progress.json")
+			data := []byte(fmt.Sprintf("{\"distinct_opcodes\":%d,\"last_new_opcode\":\"0x%04X\"}\n", len(h.initSeenCommands), op))
+			if os.WriteFile(path+".tmp", data, 0600) == nil {
+				_ = os.Rename(path+".tmp", path)
+			}
+		}
+		h.initMarkerMu.Unlock()
+	}
 	h.verbosef("COMMAND RX opcode=0x%04X len=%d packet=% X", op, len(p), packet)
 	if want, known := hciCommandParameterLength(op); known && n != want {
 		h.verbosef("COMMAND REJECT opcode=0x%04X parameterLength=%d want=%d", op, n, want)
@@ -889,11 +1010,115 @@ func (h *HCIController) HandleCommand(packet []byte) {
 			h.commandComplete(op, 0, 0x07, 0, 0, 0, 0, 0, 0, 0)
 		}
 	case 0xFC79: // Broadcom Read Verbose Config Info (Linux btbcm)
-		// The generic HCI profile advertises Broadcom (manufacturer 0x000F)
-		// in Read Local Version Information, so it must answer this query too.
-		// BCM20702A1 identifies chip ID 63 (decimal) in btbcm's log; this
-		// response is a compatibility fixture, not a capture of the Intel radio.
+		if h.intelTest && !h.internalNameVSC {
+			// The captured built-in Intel startup never issues this Broadcom VSC.
+			// Do not fabricate a successful Broadcom-shaped payload for the Intel
+			// test profile: Apple's UHE-mode callback asserts on undersized FCFE
+			// response layouts. A standards-shaped Unknown HCI Command response
+			// keeps this unobserved command explicit and avoids claiming support.
+			h.commandComplete(op, 0x01)
+			break
+		}
+		if raw := strings.NewReplacer(" ", "", ":", "", ",", "").Replace(os.Getenv("VCOM_BROADCOM_FC79_RET_HEX")); raw != "" {
+			// Lab-only override for testing a response captured from a different
+			// Broadcom chipset. The bytes are the complete HCI Command Complete
+			// return-parameter list, beginning with status. Do not treat it as an
+			// Intel response or as the default BCM20702 fixture.
+			ret, err := hex.DecodeString(raw)
+			if err != nil {
+				h.verbosef("FC79 response override rejected value=%q: %v", raw, err)
+				h.commandComplete(op, 0x12)
+			} else {
+				h.verbosef("FC79 response override returnParameters=% X", ret)
+				h.commandComplete(op, ret...)
+			}
+			break
+		}
+		// The generic HCI profile advertises Broadcom (manufacturer 0x000F) in
+		// Read Local Version Information. Linux requires seven FC79 return
+		// parameters (status plus six vendor bytes) and reads the chip ID from the
+		// first vendor byte. The other fields are opaque here; 63 is a reported
+		// BCM20702A1 chip ID, not a captured response from this Mac. Use the
+		// override above for a chipset-specific comparison.
 		h.commandComplete(op, 0, 63, 0x00, 0x00, 0x00, 0x00, 0x00)
+	case 0xFCFE: // Broadcom Read Local Firmware Info
+		if h.intelTest && !h.internalNameVSC {
+			// FCFE is absent from the captured built-in Intel attach exchange.
+			// Returning synthetic success here has hit Apple's UHE-mode parser
+			// assertion (hciapi.c:1825) on the tested macOS build. Report it as an
+			// unsupported command in the Intel-only profile instead.
+			h.commandComplete(op, 0x01)
+		} else if len(p) != 1 {
+			h.commandComplete(op, 0x12)
+		} else if p[0] != 0x04 {
+			h.commandComplete(op, 0x01)
+		} else if raw := strings.NewReplacer(" ", "", ":", "", ",", "").Replace(os.Getenv("VCOM_BROADCOM_FCFE_RET_HEX")); raw != "" {
+			// Lab-only override for response-format experiments. Bytes are the
+			// complete HCI Command Complete return-parameter list, beginning with
+			// status. On this host build, 00 04 00 02 is a parser-derived
+			// userspace success candidate (selector 04, ignored middle byte, mode
+			// byte 02), not a hardware capture. The Kext has a separate typed
+			// FCFE result parser whose input offsets are not reconciled with this
+			// callback. Keep overrides profile-scoped and local to this test path.
+			// The actual event remains visible in the USB/IP trace.
+			ret, err := hex.DecodeString(raw)
+			if err != nil {
+				h.verbosef("FCFE response override rejected value=%q: %v", raw, err)
+				h.commandComplete(op, 0x12)
+			} else {
+				h.verbosef("FCFE response override returnParameters=% X", ret)
+				h.commandComplete(op, ret...)
+			}
+		} else if h.internalNameVSC {
+			// This exact-name local test path reached Read Local Version in the
+			// FCFE response matrix only with mode byte 0x02. Keep that parser-progress
+			// candidate here, narrowly scoped; it is not a captured Broadcom reply.
+			// The ignored middle byte remains the tested placeholder 0x00.
+			h.verbosef("FCFE internal-name test candidate returnParameters=00 04 00 02 (not hardware-captured)")
+			h.commandComplete(op, 0x00, 0x04, 0x00, 0x02)
+		} else {
+			// Without the internal-name experiment, do not claim support for this
+			// Apple-only UHE query on a generic/Broadcom test profile.
+			h.commandComplete(op, 0x01)
+		}
+	case 0xFCE9: // Broadcom LE Meta vendor command
+		// The exact internal product-name path enters Apple's Broadcom LE-meta
+		// setup even when this test controller is using the Intel reference HCI
+		// profile. Public PacketLogger-derived traces provide byte-level replies
+		// for these three subcommands. Keep them behind the narrow internal-name
+		// experiment; they are not part of the captured Intel controller profile.
+		if !h.internalNameVSC || len(p) == 0 {
+			h.commandComplete(op, 0x01)
+			break
+		}
+		switch p[0] {
+		case 0x01: // BD_VSC_LE_META_ENA_FEATURES
+			if len(p) != 5 {
+				h.commandComplete(op, 0x12)
+				break
+			}
+			// Published trace: 01 E9 FC 00 01 (status=success, subcommand=01).
+			h.commandComplete(op, 0x00, 0x01)
+		case 0x1E: // BD_VSC_LE_META_RESET_ADV_MATCHING_RULES
+			if len(p) != 1 {
+				h.commandComplete(op, 0x12)
+				break
+			}
+			// Published trace returns the two default thresholds as 0x64/0x64.
+			h.commandComplete(op, 0x00, 0x1E, 0x64, 0x64)
+		case 0x32: // BD_VSC_LE_META_ADD_ADV_MATCHING_RULE
+			if len(p) != 54 {
+				h.commandComplete(op, 0x12)
+				break
+			}
+			// The published trace explicitly reports Unsupported Feature or
+			// Parameter Value (0x11), followed by the subcommand byte. Returning
+			// this observed status allows macOS's optional matching-rule path to
+			// handle an unsupported controller feature without status=701.
+			h.commandComplete(op, 0x11, 0x32)
+		default:
+			h.commandComplete(op, 0x01)
+		}
 	case 0x1002: // Read Local Supported Commands
 		commands := supportedCommandBitmap()
 		if h.intelTest {
@@ -934,24 +1159,31 @@ func (h *HCIController) HandleCommand(packet []byte) {
 	case 0x1009: // Read BD_ADDR
 		address := h.addr[:]
 		if h.intelTest {
-			// The physical controller's address bytes were verified in the
-			// captured Read BD_ADDR Command Complete.
+			// The Intel response profile reports a synthetic address; it is not
+			// the physical controller's address.
 			address = intelReportedAdapterAddress[:]
 		}
 		h.commandComplete(op, append([]byte{0}, address...)...)
 	case 0x100A: // Read Data Block Size
 		h.commandComplete(op, 0, 0xFD, 0x03, 0xFD, 0x03, 0x10, 0x00)
 	case 0x0C01: // Set Event Mask
+		// Use the mask supplied by the host. A live 8087:0032 capture sent
+		// FF FF FF FF FF FF FF 3F, while the inspected bluetoothd image contains
+		// a static 1F initializer on one SetEventMask path. Keep both observations
+		// as diagnostics; do not replace the runtime request with a guessed value.
 		h.mu.Lock()
 		copy(h.eventMask[:], p)
 		h.mu.Unlock()
 		h.commandComplete(op, 0)
 	case 0x0C63: // Set Event Mask Page 2
+		// The built-in Intel capture sent 00 00 00 02 00 00 00 00 and received
+		// a successful Command Complete. As above, retain whatever mask the
+		// actual host provides rather than hardcoding a host-side initializer.
 		h.mu.Lock()
 		copy(h.eventMaskPage2[:], p)
 		h.mu.Unlock()
 		h.commandComplete(op, 0)
-	case 0x0C05, 0x0C2D, 0x0C5B, 0x0C5D, 0x0C60, 0x0C7B, 0x0C7C, 0x0C7D:
+	case 0x0C05, 0x0C2D, 0x0C5D, 0x0C60, 0x0C7B, 0x0C7C, 0x0C7D:
 		// These commands used to return success without implementing their
 		// filter, OOB, power, or codec result/state. Do not claim support.
 		h.commandComplete(op, 0x01)
@@ -1274,6 +1506,15 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		h.commandComplete(op, 0)
 	case 0x0C58: // Read Inquiry Response Transmit Power Level
 		h.commandComplete(op, 0, 0xD8)
+	case 0x0C5A: // Read Default Erroneous Data Reporting
+		h.commandComplete(op, 0, h.erroneousDataReporting)
+	case 0x0C5B: // Write Default Erroneous Data Reporting
+		if p[0] > 1 {
+			h.commandComplete(op, 0x12)
+			break
+		}
+		h.erroneousDataReporting = p[0]
+		h.commandComplete(op, 0)
 	case 0x0C6C: // Read LE Host Support
 		h.commandComplete(op, 0, h.leHostSupport, h.simultaneousLE)
 	case 0x0C6D: // Write LE Host Support
@@ -1427,9 +1668,73 @@ func (h *HCIController) HandleCommand(packet []byte) {
 			h.commandStatus(op, 0x12) // Create Connection has exactly 13 parameter octets.
 			break
 		}
-		h.commandStatus(op, 0)
 		addr := append([]byte(nil), p[:6]...)
-		go h.completeConnection(addr)
+		key := bdAddrStringLE(addr)
+		h.mu.Lock()
+		if h.connections[h.handleByAddress[key]] != nil {
+			h.mu.Unlock()
+			h.commandStatus(op, 0x0B) // Connection Already Exists.
+			break
+		}
+		if _, pending := h.pendingClassic[key]; pending {
+			h.mu.Unlock()
+			h.commandStatus(op, 0x0C) // Connection creation already in progress.
+			break
+		}
+		h.classicSequence++
+		sequence := h.classicSequence
+		h.pendingClassic[key] = sequence
+		h.mu.Unlock()
+		h.commandStatus(op, 0)
+		go h.completeConnection(addr, sequence)
+	case 0x0408: // Create Connection Cancel
+		if len(p) != 6 {
+			h.commandComplete(op, 0x12)
+			break
+		}
+		key := bdAddrStringLE(p)
+		h.mu.Lock()
+		_, pending := h.pendingClassic[key]
+		if pending {
+			delete(h.pendingClassic, key)
+		}
+		h.mu.Unlock()
+		status := byte(0x02) // Unknown Connection Identifier.
+		if pending {
+			status = 0
+		}
+		h.commandComplete(op, append([]byte{status}, p...)...)
+		if pending {
+			addr := append([]byte(nil), p...)
+			go func() {
+				time.Sleep(time.Millisecond)
+				payload := append([]byte{0x02, 0, 0}, addr...)
+				h.emitControllerEvent(0x03, append(payload, 1, 0)...)
+			}()
+		}
+	case 0x040F: // Change Connection Packet Type
+		handle := binary.LittleEndian.Uint16(p[:2]) & 0x0FFF
+		packetType := binary.LittleEndian.Uint16(p[2:4])
+		// For an ACL link, only the packet-type mask bits defined by the Core
+		// spec are valid. The DM1 packet type remains available independently.
+		if packetType & ^uint16(0xFF1E) != 0 {
+			h.commandStatus(op, 0x12) // Invalid HCI Command Parameters
+			break
+		}
+		h.mu.Lock()
+		connection := h.connections[handle]
+		if connection == nil {
+			h.mu.Unlock()
+			h.commandStatus(op, 0x02) // Unknown Connection Identifier
+			break
+		}
+		connection.PacketTypeMask = packetType
+		h.mu.Unlock()
+		h.commandStatus(op, 0)
+		go func() {
+			time.Sleep(10 * time.Millisecond)
+			h.emitControllerEvent(0x1D, 0, byte(handle), byte(handle>>8), byte(packetType), byte(packetType>>8))
+		}()
 	case 0x200B: // LE Set Scan Parameters
 		if !h.intelTest {
 			h.commandComplete(op, 0x01)
@@ -1467,6 +1772,11 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		h.leScanDuplicateFiltering = p[1] == 1
 		h.mu.Unlock()
 		h.commandComplete(op, 0)
+		if p[0] == 1 && h.captureWindowSeconds > 0 {
+			h.scanMarker.Do(func() {
+				_ = os.WriteFile(filepath.Join(h.output, "controller-scanning"), []byte("ready\n"), 0600)
+			})
+		}
 		if p[0] == 1 && !wasEnabled {
 			go h.emitLEScanReports()
 		}
@@ -1623,9 +1933,15 @@ func (h *HCIController) HandleCommand(packet []byte) {
 			h.commandStatus(op, 0x12)
 			break
 		}
-		h.commandStatus(op, 0)
 		addr := append([]byte(nil), p[:6]...)
-		go h.completeConnection(addr)
+		key := bdAddrStringLE(addr)
+		h.mu.Lock()
+		h.classicSequence++
+		sequence := h.classicSequence
+		h.pendingClassic[key] = sequence
+		h.mu.Unlock()
+		h.commandStatus(op, 0)
+		go h.completeConnection(addr, sequence)
 	case 0x040A: // Reject Connection Request
 		h.commandComplete(op, 0)
 	case 0x0419: // Remote Name Request
@@ -1684,7 +2000,19 @@ func (h *HCIController) HandleCommand(packet []byte) {
 	case 0x042C: // User Confirmation Request Reply
 		if len(p) >= 6 {
 			h.commandComplete(op, append([]byte{0}, p[:6]...)...)
-			go h.finishSimplePairing(p[:6])
+			// Some hosts repeat the confirmation while the first completion
+			// is still in flight. Emit the pairing events only once.
+			addr := bdAddrStringLE(p[:6])
+			h.mu.Lock()
+			c := h.connections[h.handleByAddress[addr]]
+			already := c == nil || c.pairingCompleting
+			if !already {
+				c.pairingCompleting = true
+			}
+			h.mu.Unlock()
+			if !already {
+				go h.finishSimplePairing(append([]byte(nil), p[:6]...))
+			}
 		} else {
 			h.commandComplete(op, 1)
 		}
@@ -1753,10 +2081,63 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		go h.syncConnectionComplete(handle)
 	case 0x0429, 0x043E: // Accept/Enhanced Accept Synchronous Connection
 		h.commandStatus(op, 0x01) // No incoming SCO/eSCO request state is implemented.
-	case 0x0801, 0x0803, 0x0805, 0x0807, 0x0809, 0x080B: // unsupported link-policy commands
+	case 0x0809: // Role Discovery
+		raw := binary.LittleEndian.Uint16(p)
+		handle := raw & 0x0FFF
+		if raw&0xF000 != 0 || handle > 0x0EFF {
+			h.commandComplete(op, 0x12, byte(handle), byte(handle>>8), 0)
+			break
+		}
+		h.mu.Lock()
+		connection := h.connections[handle]
+		h.mu.Unlock()
+		if connection == nil {
+			h.commandComplete(op, 0x02, byte(handle), byte(handle>>8), 0)
+			break
+		}
+		// The observed headset connection was initiated by the local host with
+		// HCI_Create_Connection, so the local controller's BR/EDR role is Central
+		// (the legacy HCI name is Master, encoded as 0).
+		h.commandComplete(op, 0, byte(handle), byte(handle>>8), 0)
+	case 0x0801, 0x0803, 0x0805, 0x0807, 0x080B: // unsupported link-policy commands
 		h.commandStatus(op, 0x01)
+	case 0x080C: // Read Link Policy Settings
+		rawHandle := binary.LittleEndian.Uint16(p)
+		handle := rawHandle & 0x0FFF
+		status := byte(0)
+		settings := uint16(0)
+		if rawHandle&0xF000 != 0 || handle > 0x0EFF {
+			status = 0x12
+		} else {
+			h.mu.Lock()
+			connection := h.connections[handle]
+			if connection == nil {
+				status = 0x02
+			} else {
+				settings = connection.LinkPolicySettings
+			}
+			h.mu.Unlock()
+		}
+		h.commandComplete(op, status, byte(handle), byte(handle>>8), byte(settings), byte(settings>>8))
 	case 0x080D: // Write Link Policy Settings
-		h.commandComplete(op, 0x01)
+		rawHandle := binary.LittleEndian.Uint16(p[:2])
+		handle := rawHandle & 0x0FFF
+		settings := binary.LittleEndian.Uint16(p[2:4])
+		status := byte(0)
+		if rawHandle&0xF000 != 0 || handle > 0x0EFF || settings&^uint16(0x0007) != 0 {
+			status = 0x12 // Invalid HCI Command Parameters.
+		} else {
+			h.mu.Lock()
+			connection := h.connections[handle]
+			if connection == nil {
+				status = 0x02 // Unknown Connection Identifier.
+			} else {
+				connection.LinkPolicySettings = settings
+			}
+			h.mu.Unlock()
+		}
+		// Core HCI return parameters include both Status and Connection_Handle.
+		h.commandComplete(op, status, byte(handle), byte(handle>>8))
 	case 0x080E: // Read Default Link Policy Settings
 		if !h.intelTest {
 			h.commandComplete(op, 0x01)
@@ -1800,17 +2181,16 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		h.mu.Unlock()
 		h.commandComplete(op, 0)
 	case 0x200F: // LE Read Filter Accept List Size
-		if h.intelTest {
-			h.commandComplete(op, 0, 0x40)
-		} else {
-			h.commandComplete(op, 0x01)
-		}
+		// The built-in 8087:0032 capture reports a 64-entry filter accept list.
+		// The internal-name generic profile advertises this command, so answer it
+		// consistently instead of failing before HCI initialization completes.
+		h.commandComplete(op, 0, 0x40)
 	case 0x201C: // LE Read Supported States
-		if h.intelTest {
-			h.commandComplete(op, append([]byte{0}, intelObservedLESupportedStates[:]...)...)
-		} else {
-			h.commandComplete(op, 0x01)
-		}
+		// This is mandatory for an LE Controller and is also present in the
+		// built-in Intel capture. Return the capture-backed eight-byte state
+		// bitmap in both profiles so the generic profile does not advertise LE
+		// support while rejecting the host's mandatory capability query.
+		h.commandComplete(op, append([]byte{0}, intelObservedLESupportedStates[:]...)...)
 	case 0x202F: // LE Read Maximum Data Length
 		if h.intelTest {
 			h.commandComplete(op, append([]byte{0}, intelObservedLEMaximumDataLength[:]...)...)
@@ -1934,9 +2314,18 @@ func (h *HCIController) HandleCommand(packet []byte) {
 			break
 		}
 		h.mu.Lock()
+		wasEnabled := h.leExtendedScanEnabled
 		h.leExtendedScanEnabled = p[0] == 1
 		h.mu.Unlock()
 		h.commandComplete(op, 0)
+		if p[0] == 1 && h.captureWindowSeconds > 0 {
+			h.scanMarker.Do(func() {
+				_ = os.WriteFile(filepath.Join(h.output, "controller-scanning"), []byte("ready\n"), 0600)
+			})
+		}
+		if p[0] == 1 && !wasEnabled {
+			go h.emitLEScanReports()
+		}
 	case 0x2060: // LE Read Buffer Size V2
 		if h.intelTest {
 			h.commandComplete(op, append([]byte{0}, intelObservedLEBufferSizeV2[:]...)...)
@@ -2124,25 +2513,42 @@ func (h *HCIController) accessoryByLE(addr []byte) (Accessory, bool) {
 	return a, ok
 }
 
-func (h *HCIController) completeConnection(addr []byte) {
+func (h *HCIController) completeConnection(addr []byte, sequence uint64) {
 	time.Sleep(60 * time.Millisecond)
+	key := bdAddrStringLE(addr)
+	h.mu.Lock()
+	if h.pendingClassic[key] != sequence {
+		h.mu.Unlock()
+		return // Reset or cancellation superseded this request.
+	}
 	a, ok := h.accessoryByLE(addr)
+	delete(h.pendingClassic, key)
 	if !ok {
+		h.mu.Unlock()
 		p := []byte{0x04, 0, 0}
 		p = append(p, addr...)
 		p = append(p, 1, 0)
 		h.emitControllerEvent(0x03, p...)
 		return
 	}
-	h.mu.Lock()
 	handle := h.handleByAddress[a.Address]
 	if handle == 0 {
 		handle = h.nextHandle
 		h.nextHandle++
 		h.handleByAddress[a.Address] = handle
 	}
-	c := &BTConnection{Handle: handle, Accessory: a, VoiceSetting: h.voiceSetting, LinkSupervisionTimeout: 0x7D00, RSSI: -40, LinkQuality: 0xFF, scoFormat: scoAudioPCM16}
+	a.CaptureWindowSeconds = h.captureWindowSeconds
+	c := &BTConnection{Handle: handle, Accessory: a, VoiceSetting: h.voiceSetting, LinkPolicySettings: h.defaultLinkPolicySettings, LinkSupervisionTimeout: 0x7D00, RSSI: -40, LinkQuality: 0xFF, scoFormat: scoAudioPCM16}
 	audioOutputFactory := h.audioOutputFactory
+	if a.CableIndex > 0 && a.Kind == DeviceAudioSpeaker {
+		if router := h.cableRouter; router != nil {
+			index := a.CableIndex
+			audioOutputFactory = func() (AudioPCMOutput, error) { return &routedCableOutput{router: router, index: index}, nil }
+		} else {
+			cable := h.cablePCMLocked(a.CableIndex)
+			audioOutputFactory = func() (AudioPCMOutput, error) { return &cablePCMOutput{cable: cable}, nil }
+		}
+	}
 	c.L2 = NewL2CAPPeer(c, h.output, h.verbose, func(cid uint16, data []byte) { h.sendL2CAP(handle, cid, data) }, audioOutputFactory)
 	h.connections[handle] = c
 	h.mu.Unlock()
@@ -2160,7 +2566,9 @@ func (h *HCIController) completeDisconnect(handle uint16, reason byte) {
 	var bridge SCOAudioBridge
 	var peer *L2CAPPeer
 	if c := h.connections[handle]; c != nil {
+		delete(h.handleByAddress, c.Accessory.Address)
 		h.closeSCOWAVLocked(c)
+		h.closeSCOInputWAVLocked(c)
 		bridge = c.audioBridge
 		c.audioBridge = nil
 		peer = c.L2
@@ -2301,6 +2709,9 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 	if c == nil {
 		return
 	}
+	if c.Accessory.CableIndex > 0 {
+		log.Printf("Cable SCO[%s] established acl=0x%04X sco=0x%04X", c.Accessory.Name, aclHandle, sco)
+	}
 	p := []byte{0, byte(sco), byte(sco >> 8)}
 	p = append(p, c.Accessory.AddressLE[:]...)
 	// Synchronous Connection Complete describes the over-air eSCO/EV3 link:
@@ -2312,13 +2723,23 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 	h.mu.Lock()
 	streamTestTone := h.scoTestTone
 	factory := h.audioBridgeFactory
+	var cableBridge SCOAudioBridge
+	if c.Accessory.CableIndex > 0 && c.Accessory.Kind == DeviceAudioHandsFree {
+		if h.cableRouter != nil {
+			cableBridge = &routedCableBridge{router: h.cableRouter, index: c.Accessory.CableIndex}
+		} else {
+			cableBridge = &cableSCOBridge{cable: h.cablePCMLocked(c.Accessory.CableIndex)}
+		}
+	}
 	h.mu.Unlock()
 	if streamTestTone {
 		go h.streamSCOTestTone(aclHandle, sco)
 		return
 	}
-	var bridge SCOAudioBridge
-	if factory != nil {
+	bridge := cableBridge
+	if bridge != nil {
+		_ = bridge.Start()
+	} else if factory != nil {
 		var err error
 		bridge, err = factory()
 		if err == nil {
@@ -2381,6 +2802,15 @@ func (h *HCIController) streamSCOAudio(aclHandle, scoHandle uint16, bridge SCOAu
 		if c == nil || c.SCOHandle != scoHandle || c.audioBridge != bridge {
 			h.mu.Unlock()
 			return
+		}
+		if h.scoInputTestTone && c.Accessory.CableIndex > 0 {
+			packet := h.makeSCOTestTonePacketLocked(scoHandle, c)
+			emit := h.emitSCO
+			h.mu.Unlock()
+			if emit != nil {
+				emit(packet)
+			}
+			continue
 		}
 		pcm := make([]int16, 30) // Missing input or an unavailable mic yields silence.
 		if bridge != nil {
@@ -2586,7 +3016,11 @@ func (h *HCIController) HandleSCO(packet []byte) {
 			bridge = c.audioBridge
 			if h.output != "" {
 				if c.scoCapture == nil {
-					capture, captureErr := newSCOWAVCapture(h.output, c.Accessory.Index)
+					name := scoWAVName
+					if c.Accessory.CableIndex > 0 {
+						name = "Sent-SCO-PCM.wav"
+					}
+					capture, captureErr := newSCOWAVCaptureNamedForAccessory(h.output, c.Accessory, name)
 					if captureErr != nil {
 						h.verbosef("SCO WAV capture could not start: %v", captureErr)
 					} else {
@@ -2622,6 +3056,16 @@ func (h *HCIController) closeSCOWAVLocked(c *BTConnection) {
 	c.scoCapture = nil
 }
 
+func (h *HCIController) closeSCOInputWAVLocked(c *BTConnection) {
+	if c == nil || c.scoInputCapture == nil {
+		return
+	}
+	if err := c.scoInputCapture.close(); err != nil {
+		h.verbosef("SCO input WAV capture close failed: %v", err)
+	}
+	c.scoInputCapture = nil
+}
+
 func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte, []byte) {
 	total := int(req.TransferBufferLength)
 	payload := make([]byte, total)
@@ -2632,21 +3076,67 @@ func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte,
 	}
 	h.mu.Lock()
 	var sco uint16 = 0x0041
-	for _, c := range h.connections {
-		if c.SCOHandle != 0 {
-			sco = c.SCOHandle
-			break
+	var connection *BTConnection
+	if validHCIPacket(0x03, packet) {
+		// Several headset links may be active at once. The queued packet's
+		// handle identifies its owner; map iteration does not.
+		sco = binary.LittleEndian.Uint16(packet[:2]) & 0x0fff
+		for _, c := range h.connections {
+			if c.SCOHandle == sco && sco != 0 {
+				connection = c
+				break
+			}
+		}
+	} else {
+		// The diagnostic tone and idle packets need a deterministic handle.
+		for _, c := range h.connections {
+			if c.SCOHandle != 0 && (connection == nil || c.SCOHandle < sco) {
+				sco, connection = c.SCOHandle, c
+			}
 		}
 	}
-	h.mu.Unlock()
+	if !validHCIPacket(0x03, packet) && h.scoInputTestTone && capacity >= 3 {
+		const samplesPerPacket = 30
+		pcm := make([]int16, samplesPerPacket)
+		for i := range pcm {
+			phase := 2 * math.Pi * 440 * float64(h.toneSample) / 8000
+			pcm[i] = int16(8192 * math.Sin(phase))
+			h.toneSample++
+		}
+		packet = h.makeSCOAudioPacketLocked(sco, connection, pcm)
+	}
 	if !validHCIPacket(0x03, packet) {
 		packet = nil
 	}
 	if len(packet) > capacity {
-		// A synchronous packet must remain whole within one USB transfer. The
-		// caller keeps oversized queued packets for a later request/alternate.
 		packet = nil
 	}
+	if validHCIPacket(0x03, packet) && connection != nil && connection.Accessory.CableIndex > 0 && h.output != "" {
+		var pcm []int16
+		var decodeErr error
+		if connection.scoFormat == scoAudioCVSD8 {
+			pcm = connection.scoInputDecoder.decode(packet[3:])
+		} else {
+			pcm, decodeErr = decodeSCOPCM(packet[3:], connection.VoiceSetting)
+		}
+		if decodeErr == nil && len(pcm) > 0 {
+			if connection.scoInputCapture == nil {
+				capture, err := newSCOWAVCaptureNamedForAccessory(h.output, connection.Accessory, "Received-SCO-PCM.wav")
+				if err == nil {
+					connection.scoInputCapture = capture
+				} else {
+					h.verbosef("SCO input WAV capture could not start: %v", err)
+				}
+			}
+			if connection.scoInputCapture != nil {
+				if err := connection.scoInputCapture.write(pcm); err != nil {
+					h.verbosef("SCO input WAV capture write failed: %v", err)
+					h.closeSCOInputWAVLocked(connection)
+				}
+			}
+		}
+	}
+	h.mu.Unlock()
 	if len(packet) == 0 && capacity >= 3 {
 		dataLength := capacity - 3
 		if dataLength > 255 {
@@ -2683,7 +3173,7 @@ func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte,
 }
 
 func (h *HCIController) mediaFile(a Accessory, suffix string) (*os.File, error) {
-	dir := filepath.Join(h.output, fmt.Sprintf("Cable-%d", a.Index))
+	dir := accessoryAudioDir(h.output, a)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}

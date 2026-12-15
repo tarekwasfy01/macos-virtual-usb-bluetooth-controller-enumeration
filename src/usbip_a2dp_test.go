@@ -30,8 +30,11 @@ func checkUSBIPACLToA2DPSBCToPCMOutput(t *testing.T, bulkSerialized bool) {
 	device := newVirtualUSBDevice("1-1", 1, usbProductA, "test", "02:00:00:BA:00:11", outputDir, false, []Accessory{accessory})
 	connection := &BTConnection{Handle: 0x000b, Accessory: accessory}
 	connection.L2 = NewL2CAPPeer(connection, outputDir, false, func(uint16, []byte) {}, nil)
-	signaling := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0040, RemoteCID: 0x0040, AVDTPRole: "signaling"}
-	media := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0042, RemoteCID: 0x0041, AVDTPRole: "media"}
+	// These manually assembled channels stand in for L2CAP channels whose
+	// configuration handshake has completed. Production traffic only reaches
+	// AVDTP after both directions are configured.
+	signaling := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0040, RemoteCID: 0x0040, AVDTPRole: "signaling", Ready: true}
+	media := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0042, RemoteCID: 0x0041, AVDTPRole: "media", Ready: true}
 	connection.L2.channelsByRemote[signaling.RemoteCID] = signaling
 	connection.L2.channelsByRemote[media.RemoteCID] = media
 

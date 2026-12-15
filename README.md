@@ -1,34 +1,70 @@
-# macOS Virtual USB Bluetooth Controller Dongle
+# Virtual USB Bluetooth Controller
 
-Research prototype and USB/IP Bluetooth HCI device emulator for macOS experiments. This repository is a source-only sibling project to **Virtual Cables Audio**. It is not a shipping driver, does not install a DriverKit extension or kernel extension, and does not yet provide a proven macOS system Bluetooth controller or audio device.
+A USB/IP Bluetooth HCI controller emulator for macOS experiments. The main
+project is the virtual USB Bluetooth dongle: it exports a USB Bluetooth
+interface through USB/IP and implements the HCI/L2CAP/SDP/RFCOMM behavior used
+by the host Bluetooth stack. Optional virtual accessories demonstrate what the
+controller can expose; audio is an example, not the project's primary goal.
 
-## Current evidence
+## Status
 
-The strongest positive result so far is that, with a generic test VID/PID (`CAFE:4011`), captured Intel USB interface descriptors, and a product string used in the test, macOS `bluetoothd` opened the virtual candidate and sent `HCI_Reset` (`03 0C 00`). The emulator returned a successful Command Complete on interrupt IN. In the same run, the next Broadcom vendor command (`0xFC79`) failed; a compatibility response was added and unit-tested, but has **not yet been verified by a subsequent live attach run**. This is progress toward attach, not proof of complete controller adoption.
+The virtual controller has been enumerated and opened by `bluetoothd` on the
+development iMac. In that capture-first run, the configured USB device was
+owned by `bluetoothd`, and the daemon exchanged HCI traffic with it. The audio
+lab separately connected emulated headset profiles; its A2DP probe measured
+SBC media and decoded a 440 Hz tone. These results are specific to the tested
+machine and its configuration. The iMac had OpenCore Bluetooth components
+loaded, so this does not establish compatibility with stock macOS or every
+Mac. See [the findings ledger](docs/FINDINGS.md) for the evidence and limits.
 
-See [the findings and evidence levels](docs/FINDINGS.md), [attach notes](docs/ATTACH-AND-ENUMERATION.md), and the [sanitized capture excerpt](docs/captures/README.md).
+This is a research/test project, not a signed consumer driver or an App Store
+product. It does not install a DriverKit extension or kernel extension. The
+macOS USB/IP host client needs the Apple-authorized development entitlement and
+a matching profile; neither signing credentials nor profiles are included.
 
-## Contents
+## Repository map
 
-- `src/`: Go USB/IP Bluetooth device and HCI/L2CAP/audio emulation.
-- `tools/`: selected matrix, reporting, and log-analysis utilities. Hardware-changing scripts are intentionally not included in this public-prep tree.
-- `docs/`: research notes, test interpretation, and sanitized capture material.
-- `LICENSES/`: project and bundled dependency notices.
-
-## Build and local tests
-
-Requires Go 1.23.2 or newer and the dependencies declared in `go.mod`.
-
-```sh
-go test ./src
+```text
+src/                 USB/IP device, HCI, L2CAP, SDP and accessory logic
+src/audio_profiles.go Optional split A2DP/HFP cable profile generation
+src/sbcdecode/       SBC decoder used by the optional A2DP example
+examples/audio/      Optional audio accessory example and smoke instructions
+tools/               macOS attach, Bluetooth and diagnostic utilities
+docs/                Architecture, findings, test plans and sanitized captures
+third_party/         Vendored upstream components with their own licenses
+LICENSES/            Third-party license texts and attribution
 ```
 
-The runtime USB/IP server and macOS controller-adoption matrix need a separately configured host and are not exercised by this unit-test command. The experiment matrix can modify controller ownership when run on a Mac; review its source and documentation before running it.
+The `--audio-cable-pairs N` mode explicitly enables separate A2DP-output and
+HFP-input peers. The controller and USB/IP path can be studied independently;
+see [examples/audio](examples/audio/README.md) for the optional accessory
+example.
 
-## Scope and safety
+## Build and checks
 
-VID/PID values and product strings resembling Intel, Apple, Broadcom, or CSR devices are test fixtures for isolated local experiments. Do not deploy identity impersonation on shared networks or distribute it as a real hardware identity. No credentials, signing identities, raw PacketLogger sessions, host logs, private addresses, app bundles, or build caches belong in this repository. Do not treat log absence as proof of a specific undocumented `bluetoothd` policy.
+Requires Go 1.23.2 or newer. From the repository root:
 
-## Project status
+```sh
+go test ./...
+go run ./src --selftest
+```
 
-Experimental and incomplete. The known milestones and open questions are recorded in [FINDINGS.md](docs/FINDINGS.md). Publication and any installer/notarized package remain future work.
+The unit and protocol tests do not attach the virtual controller to macOS. A
+live host test additionally needs the separately signed USB/IP host client,
+the matching development profile, and local administrator authentication for
+the bounded physical-controller capture. See [the macOS test guide](docs/MAC-USBIP-DEBUG.md)
+and [tools/README.md](tools/README.md).
+
+## License
+
+Original project code is provided under the [BSD 2-Clause License](LICENSE).
+Third-party code retains its own license; in particular, the SBC decoder is
+Apache-2.0 and the included usbip-win2 components are BSD-2-Clause. See
+[LICENSES/README.md](LICENSES/README.md) and the notices in `third_party/`.
+
+## Safe test use
+
+The Intel/Apple/Broadcom-looking descriptors and product names are local test
+fixtures. Use them only on an isolated test system and network. Do not treat
+the emulator as genuine hardware or publish raw host captures; sanitized
+fixtures belong in `docs/captures/`.

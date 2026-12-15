@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"virtualbluetoothaudiocables/src/sbcdecode"
+	"github.com/tarekwasfy01/virtual-usb-bluetooth-controller/src/sbcdecode"
 )
 
 type AVDTPState struct {
@@ -28,6 +28,9 @@ type AVDTPState struct {
 	pcmCaptureChannels int
 	pcmCaptureBytes    uint32
 	bytes              uint64
+	mediaPackets       uint64
+	decodedFrames      uint64
+	mediaDecodeErrors  uint64
 	audioOutputFactory func() (AudioPCMOutput, error)
 	audioOutput        AudioPCMOutput
 	decoder            *sbcdecode.Decoder
@@ -97,6 +100,9 @@ func (a *AVDTPState) Handle(ch *L2CAPChannel, data []byte) {
 		return
 	}
 	a.logf("command signal=0x%02X len=%d", sig, len(payload))
+	if a.conn.Accessory.CableIndex > 0 {
+		log.Printf("Cable AVDTP[%s] signal=0x%02X", a.conn.Accessory.Name, sig)
+	}
 	accept := func(body []byte) { out := []byte{label<<4 | 2, sig}; out = append(out, body...); a.send(ch, out) }
 	reject := func(err byte) { a.send(ch, []byte{label<<4 | 3, sig, err}) }
 	switch sig {
@@ -172,6 +178,9 @@ func (a *AVDTPState) Handle(ch *L2CAPChannel, data []byte) {
 		accept(nil)
 	case 0x09: // Suspend
 		a.mu.Lock()
+		if a.conn.Accessory.CableIndex > 0 {
+			log.Printf("Cable AVDTP[%s] suspended media_packets=%d bytes=%d", a.conn.Accessory.Name, a.mediaPackets, a.bytes)
+		}
 		a.streaming = false
 		output := a.audioOutput
 		a.audioOutput = nil
@@ -284,10 +293,10 @@ func (a *AVDTPState) startAudioOutput() {
 func (a *AVDTPState) openCapture() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.capture != nil {
+	if a.capture != nil || a.conn.Accessory.CaptureWindowSeconds > 0 {
 		return
 	}
-	dir := filepath.Join(a.output, "Cable-"+string(rune('0'+a.conn.Accessory.Index)))
+	dir := accessoryAudioDir(a.output, a.conn.Accessory)
 	_ = os.MkdirAll(dir, 0o755)
 	f, err := os.OpenFile(filepath.Join(dir, "a2dp-media.rtp-sbc"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err == nil {
@@ -312,7 +321,7 @@ func (a *AVDTPState) writeDecodedCapture(rate, channels int, samples []int16) {
 		a.closeDecodedCapture()
 	}
 	if a.pcmCapture == nil {
-		dir := filepath.Join(a.output, fmt.Sprintf("Cable-%d", a.conn.Accessory.Index))
+		dir := accessoryAudioDir(a.output, a.conn.Accessory)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			a.logf("cannot create decoded PCM capture directory: %v", err)
 			return
@@ -325,7 +334,7 @@ func (a *AVDTPState) writeDecodedCapture(rate, channels int, samples []int16) {
 		}
 		a.pcmCapture = f
 		a.pcmCaptureRate, a.pcmCaptureChannels, a.pcmCaptureBytes = rate, channels, 0
-		if _, err = f.Write(make([]byte, 44)); err != nil {
+		if _, err = f.Write(decodedWAVHeader(rate, channels, 0)); err != nil {
 			a.logf("cannot initialize decoded PCM WAV: %v", err)
 			a.closeDecodedCapture()
 			return
@@ -335,20 +344,39 @@ func (a *AVDTPState) writeDecodedCapture(rate, channels int, samples []int16) {
 	for i, sample := range samples {
 		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(sample))
 	}
+	if seconds := a.conn.Accessory.CaptureWindowSeconds; seconds > 0 {
+		limit := uint32(rate * channels * 2 * seconds)
+		if uint32(len(pcm)) > limit {
+			pcm = pcm[len(pcm)-int(limit):]
+		}
+		if a.pcmCaptureBytes+uint32(len(pcm)) > limit {
+			if err := a.pcmCapture.Truncate(44); err != nil {
+				return
+			}
+			if _, err := a.pcmCapture.Seek(44, 0); err != nil {
+				return
+			}
+			a.pcmCaptureBytes = 0
+			_, _ = a.pcmCapture.WriteAt(decodedWAVHeader(rate, channels, 0), 0)
+		}
+	}
+	previousBytes := a.pcmCaptureBytes
 	n, err := a.pcmCapture.Write(pcm)
 	a.pcmCaptureBytes += uint32(n)
 	if err != nil {
 		a.logf("decoded PCM capture write failed: %v", err)
 	}
+	// Keep an active capture readable by ordinary WAV tools while streaming.
+	if previousBytes/65536 != a.pcmCaptureBytes/65536 {
+		if _, err := a.pcmCapture.WriteAt(decodedWAVHeader(rate, channels, a.pcmCaptureBytes), 0); err != nil {
+			a.logf("cannot update decoded PCM WAV header: %v", err)
+		}
+	}
 }
 
-func (a *AVDTPState) closeDecodedCapture() {
-	if a.pcmCapture == nil {
-		return
-	}
-	dataBytes := a.pcmCaptureBytes
-	blockAlign := uint16(a.pcmCaptureChannels * 2)
-	byteRate := uint32(a.pcmCaptureRate) * uint32(blockAlign)
+func decodedWAVHeader(rate, channels int, dataBytes uint32) []byte {
+	blockAlign := uint16(channels * 2)
+	byteRate := uint32(rate) * uint32(blockAlign)
 	header := make([]byte, 44)
 	copy(header[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(header[4:8], 36+dataBytes)
@@ -356,13 +384,21 @@ func (a *AVDTPState) closeDecodedCapture() {
 	copy(header[12:16], "fmt ")
 	binary.LittleEndian.PutUint32(header[16:20], 16)
 	binary.LittleEndian.PutUint16(header[20:22], 1)
-	binary.LittleEndian.PutUint16(header[22:24], uint16(a.pcmCaptureChannels))
-	binary.LittleEndian.PutUint32(header[24:28], uint32(a.pcmCaptureRate))
+	binary.LittleEndian.PutUint16(header[22:24], uint16(channels))
+	binary.LittleEndian.PutUint32(header[24:28], uint32(rate))
 	binary.LittleEndian.PutUint32(header[28:32], byteRate)
 	binary.LittleEndian.PutUint16(header[32:34], blockAlign)
 	binary.LittleEndian.PutUint16(header[34:36], 16)
 	copy(header[36:40], "data")
 	binary.LittleEndian.PutUint32(header[40:44], dataBytes)
+	return header
+}
+
+func (a *AVDTPState) closeDecodedCapture() {
+	if a.pcmCapture == nil {
+		return
+	}
+	header := decodedWAVHeader(a.pcmCaptureRate, a.pcmCaptureChannels, a.pcmCaptureBytes)
 	if _, err := a.pcmCapture.WriteAt(header, 0); err != nil {
 		a.logf("cannot finalize decoded PCM WAV: %v", err)
 	}
@@ -378,7 +414,14 @@ func (a *AVDTPState) handleMedia(data []byte) {
 	if !a.streaming {
 		return
 	}
+	if a.bytes == 0 && a.conn.Accessory.CableIndex > 0 {
+		log.Printf("Cable AVDTP[%s] first media packet bytes=%d", a.conn.Accessory.Name, len(data))
+	}
 	a.bytes += uint64(len(data))
+	a.mediaPackets++
+	if a.conn.Accessory.CableIndex > 0 && a.mediaPackets%100 == 0 {
+		log.Printf("Cable AVDTP[%s] media packets=%d bytes=%d", a.conn.Accessory.Name, a.mediaPackets, a.bytes)
+	}
 	if a.capture != nil {
 		var l [4]byte
 		binary.LittleEndian.PutUint32(l[:], uint32(len(data)))
@@ -387,6 +430,10 @@ func (a *AVDTPState) handleMedia(data []byte) {
 	}
 	payload, ok := rtpSBCPayload(data)
 	if !ok || len(payload) < 1 {
+		a.mediaDecodeErrors++
+		if a.conn.Accessory.CableIndex > 0 && a.mediaDecodeErrors <= 5 {
+			log.Printf("Cable A2DP[%s] invalid RTP packet=%d length=%d header=% X", a.conn.Accessory.Name, a.mediaPackets, len(data), data[:min(len(data), 16)])
+		}
 		return
 	}
 	packetHeader := payload[0]
@@ -425,9 +472,15 @@ func (a *AVDTPState) handleMedia(data []byte) {
 	for frame := 0; frame < frameCount && len(payload) >= 4; frame++ {
 		decoded, err := a.decoder.Decode(payload)
 		if err != nil {
-			a.logf("SBC frame decode failed: %v", err)
+			a.mediaDecodeErrors++
+			if a.conn.Accessory.CableIndex > 0 && a.mediaDecodeErrors <= 5 {
+				log.Printf("Cable A2DP[%s] SBC decode failed packet=%d frame=%d remaining=%d header=% X error=%v", a.conn.Accessory.Name, a.mediaPackets, frame, len(payload), payload[:min(len(payload), 12)], err)
+			} else {
+				a.logf("SBC frame decode failed: %v", err)
+			}
 			return
 		}
+		a.decodedFrames++
 		if a.audioOutput != nil {
 			a.audioOutput.WritePCM(decoded.PCM, decoded.Rate, decoded.Channels)
 		}

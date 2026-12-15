@@ -16,7 +16,7 @@ func TestHCIACLToA2DPSBCToPCMOutput(t *testing.T) {
 	hci.SetA2DPAudioOutputFactory(func() (AudioPCMOutput, error) { return output, nil })
 	connection := &BTConnection{Handle: 0x000b, Accessory: accessory}
 	connection.L2 = NewL2CAPPeer(connection, t.TempDir(), false, func(uint16, []byte) {}, func() (AudioPCMOutput, error) { return output, nil })
-	media := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0042, RemoteCID: 0x0041, AVDTPRole: "media"}
+	media := &L2CAPChannel{PSM: psmAVDTP, HostCID: 0x0042, RemoteCID: 0x0041, AVDTPRole: "media", Ready: true}
 	connection.L2.channelsByRemote[media.RemoteCID] = media
 	connection.L2.avdtp.signaling = &L2CAPChannel{PSM: psmAVDTP, AVDTPRole: "signaling"}
 	connection.L2.avdtp.streaming = true
@@ -41,5 +41,53 @@ func TestHCIACLToA2DPSBCToPCMOutput(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("USB-facing HCI ACL did not deliver SBC-decoded PCM to the audio output")
+	}
+	// Exercise the same decoded media through the cable used by the paired
+	// HFP peer. This verifies the software path independently of macOS USB
+	// isochronous scheduling.
+	cable := hci.cablePCMLocked(1)
+	connection.L2.avdtp.audioOutput = &cablePCMOutput{cable: cable}
+	hci.HandleACL(acl)
+	hci.HandleACL(acl) // Two SBC frames provide at least one 30-sample SCO frame.
+	bridge := &cableSCOBridge{cable: cable}
+	pcm := bridge.ReadPCMFrame()
+	if len(pcm) != scoPCMFrameBytes {
+		t.Fatalf("decoded A2DP did not produce an SCO frame: %d bytes", len(pcm))
+	}
+	var nonzero bool
+	for i := 0; i+1 < len(pcm); i += 2 {
+		if binary.LittleEndian.Uint16(pcm[i:]) != 0 {
+			nonzero = true
+		}
+	}
+	if !nonzero {
+		t.Fatal("decoded A2DP to HFP cable produced silence")
+	}
+	secondCable := hci.cablePCMLocked(2)
+	if secondCable.read() != nil {
+		t.Fatal("audio crossed cable boundary")
+	}
+	// Route another peer to cable 2 while cable 1 still has queued audio.
+	connection.L2.avdtp.audioOutput = &cablePCMOutput{cable: secondCable}
+	hci.HandleACL(acl)
+	hci.HandleACL(acl)
+	if frame := (&cableSCOBridge{cable: secondCable}).ReadPCMFrame(); len(frame) != scoPCMFrameBytes {
+		t.Fatalf("cable 2 did not receive its own SCO frame: %d bytes", len(frame))
+	}
+	// Exercise the actual GUI routing graph as well as the legacy pair.
+	router := &cableRouter{}
+	router.update(cableRoutePlan{Count: 2, Routes: []cableRoute{
+		testRoute("redirect", []int{1}, []int{2}),
+		testRoute("redirect", []int{2}, []int{1}),
+	}})
+	connection.L2.avdtp.audioOutput = &routedCableOutput{router: router, index: 1}
+	hci.HandleACL(acl)
+	hci.HandleACL(acl) // 256 source frames yield more than one 30-sample SCO frame.
+	if router.read(1) != nil {
+		t.Fatal("redirect leaked A2DP audio to microphone 1")
+	}
+	pcm = (&routedCableBridge{router: router, index: 2}).ReadPCMFrame()
+	if len(pcm) != scoPCMFrameBytes {
+		t.Fatalf("decoded SBC did not reach routed microphone 2: %d bytes", len(pcm))
 	}
 }

@@ -1,0 +1,683 @@
+{
+  "schema_version": 1,
+  "capture_date": "2026-12-14",
+  "device": {
+    "vid": "0x8087",
+    "pid": "0x0032",
+    "transport": "USB HCI"
+  },
+  "source": "Sanitized PacketLogger capture after bluetoothd reclaimed the built-in Intel controller following USB capture/release. Raw source remains local; physical BD_ADDR, local name, random LE addresses, and identifying advertising payloads are omitted.",
+  "capture_scope": "HCI commands paired FIFO by opcode with the next matching Command Complete or Command Status event. Unpaired events and commands are counted but not turned into synthetic replies.",
+  "command_count": 79,
+  "paired_command_count": 79,
+  "unpaired_event_count": 4,
+  "unpaired_event_opcodes": [
+    {
+      "opcode": "0x2001",
+      "count": 1
+    },
+    {
+      "opcode": "0x2035",
+      "count": 3
+    }
+  ],
+  "unpaired_command_count": 0,
+  "unique_opcode_count": 48,
+  "fc79_observed": false,
+  "fcfe_observed": false,
+  "records": [
+    {
+      "order": 1,
+      "opcode": "0x0C03",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 03 0C 00"
+    },
+    {
+      "order": 2,
+      "opcode": "0x1001",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0C 01 01 10 00 0C 97 35 0C 02 00 97 35"
+    },
+    {
+      "order": 3,
+      "opcode": "0x1002",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 44 01 02 10 00 BF FF FB 03 CC FF 0F FF BF FF FC 1F F2 0F E8 FE 3F F7 8F FF 1C 00 04 00 61 F7 FF FF 7F B8 00 00 FE FF FF FF FF E3 80 07 00 E8 1F F8 FF FF 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    },
+    {
+      "order": 4,
+      "opcode": "0x1009",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0A 01 09 10 00 00 00 00 00 00 00",
+      "response_masked_ranges": [
+        {
+          "offset": 6,
+          "length": 6,
+          "reason": "physical BD_ADDR"
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "opcode": "0x1003",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0C 01 03 10 00 BF FE 0F FE DB FF 7B 87"
+    },
+    {
+      "order": 6,
+      "opcode": "0x1004",
+      "parameter_length": 1,
+      "parameters_hex": "02",
+      "response_event": "0x0E",
+      "response_hex": "0E 0E 01 04 10 00 02 02 20 0B 00 00 00 00 00 00"
+    },
+    {
+      "order": 7,
+      "opcode": "0x2003",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0C 01 03 20 00 FF 59 01 38 AE 00 00 00"
+    },
+    {
+      "order": 8,
+      "opcode": "0x0C01",
+      "parameter_length": 8,
+      "parameters_hex": "FF FF FF FF FF FF FF 3F",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 01 0C 00"
+    },
+    {
+      "order": 9,
+      "opcode": "0x0C63",
+      "parameter_length": 8,
+      "parameters_hex": "00 00 00 02 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 63 0C 00"
+    },
+    {
+      "order": 10,
+      "opcode": "0x2001",
+      "parameter_length": 8,
+      "parameters_hex": "1F 00 00 00 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 01 20 00"
+    },
+    {
+      "order": 11,
+      "opcode": "0x0C56",
+      "parameter_length": 1,
+      "parameters_hex": "01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 56 0C 00"
+    },
+    {
+      "order": 12,
+      "opcode": "0x0C6D",
+      "parameter_length": 2,
+      "parameters_hex": "01 01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 6D 0C 00"
+    },
+    {
+      "order": 13,
+      "opcode": "0x2060",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0A 01 60 20 00 FB 00 03 F8 00 08"
+    },
+    {
+      "order": 14,
+      "opcode": "0x202F",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0C 01 2F 20 00 FB 00 90 0A FB 00 90 0A"
+    },
+    {
+      "order": 15,
+      "opcode": "0x2031",
+      "parameter_length": 3,
+      "parameters_hex": "00 02 02",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 31 20 00"
+    },
+    {
+      "order": 16,
+      "opcode": "0x2024",
+      "parameter_length": 4,
+      "parameters_hex": "FB 00 48 08",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 24 20 00"
+    },
+    {
+      "order": 17,
+      "opcode": "0x201C",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0C 01 1C 20 00 FF FF FF FF FF 03 00 00"
+    },
+    {
+      "order": 18,
+      "opcode": "0x200F",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 0F 20 00 40"
+    },
+    {
+      "order": 19,
+      "opcode": "0x1005",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 0B 01 05 10 00 FD 03 60 04 00 06 00"
+    },
+    {
+      "order": 20,
+      "opcode": "0x2074",
+      "parameter_length": 2,
+      "parameters_hex": "20 01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 74 20 00"
+    },
+    {
+      "order": 21,
+      "opcode": "0x2074",
+      "parameter_length": 2,
+      "parameters_hex": "26 01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 74 20 00"
+    },
+    {
+      "order": 22,
+      "opcode": "0x207D",
+      "parameter_length": 10,
+      "parameters_hex": "01 00 23 00 06 00 00 00 80 0C",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 7D 20 00"
+    },
+    {
+      "order": 23,
+      "opcode": "0x0C33",
+      "parameter_length": 7,
+      "parameters_hex": "01 04 FF 01 00 01 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 33 0C 00"
+    },
+    {
+      "order": 24,
+      "opcode": "0x0C31",
+      "parameter_length": 1,
+      "parameters_hex": "00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 31 0C 00"
+    },
+    {
+      "order": 25,
+      "opcode": "0x0C7A",
+      "parameter_length": 1,
+      "parameters_hex": "01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 7A 0C 00"
+    },
+    {
+      "order": 26,
+      "opcode": "0x080F",
+      "parameter_length": 2,
+      "parameters_hex": "05 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 0F 08 00"
+    },
+    {
+      "order": 27,
+      "opcode": "0x0C16",
+      "parameter_length": 2,
+      "parameters_hex": "A0 1F",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 16 0C 00"
+    },
+    {
+      "order": 28,
+      "opcode": "0x0C18",
+      "parameter_length": 2,
+      "parameters_hex": "00 20",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 18 0C 00"
+    },
+    {
+      "order": 29,
+      "opcode": "0x0C1C",
+      "parameter_length": 4,
+      "parameters_hex": "00 08 12 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 1C 0C 00"
+    },
+    {
+      "order": 30,
+      "opcode": "0x0C1E",
+      "parameter_length": 4,
+      "parameters_hex": "00 08 12 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 1E 0C 00"
+    },
+    {
+      "order": 31,
+      "opcode": "0x0C26",
+      "parameter_length": 2,
+      "parameters_hex": "60 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 26 0C 00"
+    },
+    {
+      "order": 32,
+      "opcode": "0x0C2A",
+      "parameter_length": 1,
+      "parameters_hex": "00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 2A 0C 00"
+    },
+    {
+      "order": 33,
+      "opcode": "0x0C2F",
+      "parameter_length": 1,
+      "parameters_hex": "00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 2F 0C 00"
+    },
+    {
+      "order": 34,
+      "opcode": "0x0C43",
+      "parameter_length": 1,
+      "parameters_hex": "01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 43 0C 00"
+    },
+    {
+      "order": 35,
+      "opcode": "0x0C45",
+      "parameter_length": 1,
+      "parameters_hex": "02",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 45 0C 00"
+    },
+    {
+      "order": 36,
+      "opcode": "0x0C47",
+      "parameter_length": 1,
+      "parameters_hex": "01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 47 0C 00"
+    },
+    {
+      "order": 37,
+      "opcode": "0x0C49",
+      "parameter_length": 1,
+      "parameters_hex": "01",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 49 0C 00"
+    },
+    {
+      "order": 38,
+      "opcode": "0x0C13",
+      "parameter_length": 248,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 13 0C 00",
+      "parameters_redacted": "host local name"
+    },
+    {
+      "order": 39,
+      "opcode": "0x0C52",
+      "parameter_length": 241,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 52 0C 00",
+      "parameters_redacted": "extended inquiry response may contain identifying data"
+    },
+    {
+      "order": 40,
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 24 0C 00"
+    },
+    {
+      "order": 41,
+      "opcode": "0xFD3C",
+      "parameter_length": 8,
+      "parameters_hex": "FF 59 01 38 E9 00 00 00",
+      "response_event": "0x0F",
+      "response_hex": "0F 04 0C 01 3C FD"
+    },
+    {
+      "order": 42,
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 10",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 24 0C 00"
+    },
+    {
+      "order": 43,
+      "opcode": "0x0C24",
+      "parameter_length": 3,
+      "parameters_hex": "04 01 38",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 24 0C 00"
+    },
+    {
+      "order": 44,
+      "opcode": "0x203A",
+      "parameter_length": 0,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 06 01 3A 20 00 A0 00"
+    },
+    {
+      "order": 45,
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 35 20 00",
+      "parameters_redacted": "advertising random LE address"
+    },
+    {
+      "order": 46,
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 35 20 00",
+      "parameters_redacted": "advertising random LE address"
+    },
+    {
+      "order": 47,
+      "opcode": "0x2005",
+      "parameter_length": 6,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 05 20 00",
+      "parameters_redacted": "host random LE address"
+    },
+    {
+      "order": 48,
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 E0 01 30 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 41 20 00"
+    },
+    {
+      "order": 49,
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 42 20 00"
+    },
+    {
+      "order": 50,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 51,
+      "opcode": "0x2037",
+      "parameter_length": 21,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 52,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 53,
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "00 01 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 42 20 00"
+    },
+    {
+      "order": 54,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 55,
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 56,
+      "opcode": "0x2035",
+      "parameter_length": 7,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 35 20 00",
+      "parameters_redacted": "advertising random LE address"
+    },
+    {
+      "order": 57,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 58,
+      "opcode": "0x2041",
+      "parameter_length": 8,
+      "parameters_hex": "01 00 01 00 60 00 30 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 41 20 00"
+    },
+    {
+      "order": 59,
+      "opcode": "0x2042",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 42 20 00"
+    },
+    {
+      "order": 60,
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 61,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "00 13 00 B0 01 00 B0 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 62,
+      "opcode": "0x2037",
+      "parameter_length": 22,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 63,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 64,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 65,
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 66,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 67,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 68,
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 69,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 70,
+      "opcode": "0x2039",
+      "parameter_length": 2,
+      "parameters_hex": "00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 71,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "00 13 00 30 00 00 30 00 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 72,
+      "opcode": "0x2037",
+      "parameter_length": 35,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 73,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 00 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 74,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "02 10 00 22 01 00 22 01 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 02 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 75,
+      "opcode": "0x2037",
+      "parameter_length": 31,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 76,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 02 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    },
+    {
+      "order": 77,
+      "opcode": "0x2036",
+      "parameter_length": 25,
+      "parameters_hex": "03 10 00 80 0C 00 80 0C 00 07 01 00 00 00 00 00 00 00 00 7F 01 00 02 03 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 05 01 36 20 00 07"
+    },
+    {
+      "order": 78,
+      "opcode": "0x2037",
+      "parameter_length": 12,
+      "parameters_hex": "",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 01 37 20 00",
+      "parameters_redacted": "manufacturer/service advertising payload"
+    },
+    {
+      "order": 79,
+      "opcode": "0x2039",
+      "parameter_length": 6,
+      "parameters_hex": "01 01 03 00 00 00",
+      "response_event": "0x0E",
+      "response_hex": "0E 04 02 39 20 00"
+    }
+  ]
+}
