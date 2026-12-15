@@ -1,5 +1,21 @@
 # Diagnostic tools
 
+## Controller identity/profile matrix
+
+To compare the best-known generic attach profile against generic-name,
+Broadcom-family, and CSR-style candidates, run
+`./tools/Run-Intel-Clone-Attach-Once.command --controller-profile-matrix` from
+Terminal. This is a sequential, capture-first diagnostic on the dedicated test
+Mac; it temporarily makes the physical Bluetooth controller unavailable and
+requires the matching development entitlement/profile. Case outputs and JSON
+reports are saved below `.mac-toolchain/bluetooth-adoption-matrix/`. See
+[`docs/CONTROLLER-PROFILE-MATRIX.md`](../docs/CONTROLLER-PROFILE-MATRIX.md)
+for prerequisites, case definitions, and result interpretation.
+
+The matrix tests emulator profiles, not real Apple/Broadcom silicon. In
+particular, changing a VID/PID does not supply a chipset's firmware or prove
+that stock macOS supports that USB device.
+
 ## Persistent interactive Bluetooth lab
 
 Run `./Bluetooth-Lab.command` from Terminal. It builds and starts the known

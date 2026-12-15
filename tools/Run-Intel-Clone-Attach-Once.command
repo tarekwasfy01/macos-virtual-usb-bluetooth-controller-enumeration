@@ -13,6 +13,7 @@ RESTART_DAEMON=0
 CONFIGURATION_OVERRIDE=""
 FCFE_RESPONSE_MATRIX=0
 NATIVE_BROADCOM_FALLBACK_MATRIX=0
+CONTROLLER_PROFILE_MATRIX=0
 AUTO_CONNECT_VIRTUAL_PEER=0
 A2DP_PLAYBACK_PROBE=0
 case "${1:-}" in
@@ -86,8 +87,14 @@ case "${1:-}" in
         RESTART_DAEMON=1
         NATIVE_BROADCOM_FALLBACK_MATRIX=1
         ;;
+    --controller-profile-matrix)
+        # Compare the best generic attach candidate, a neutral-name generic
+        # control, and published third-party USB identities one at a time.
+        CASE="generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s"
+        CONTROLLER_PROFILE_MATRIX=1
+        ;;
     *)
-        echo "Usage: $0 [--generic-intel-descriptors | --generic-intel-descriptors-internal-product-name | --generic-intel-descriptors-internal-product-name-restart | --internal-name-capture-hold | --internal-name-capture-hold-restart | --internal-name-audio-auto-connect | --internal-name-audio-a2dp-probe | --internal-name-generic-hci | --internal-intel-hci-capture-hold | --internal-intel-hci-restart | --external-name-capture-hold | --external-name-capture-hold-restart | --external-intel-hci-restart | --fcfe-response-matrix | --native-broadcom-fallback-matrix]" >&2
+        echo "Usage: $0 [existing case options | --native-broadcom-fallback-matrix | --controller-profile-matrix]" >&2
         exit 2
         ;;
 esac
@@ -242,7 +249,56 @@ fi
 if [[ "$RESTART_DAEMON" == "1" ]]; then
     RUN_ARGS+=(--restart-bluetoothd-after-capture)
 fi
-if [[ "$NATIVE_BROADCOM_FALLBACK_MATRIX" == "1" ]]; then
+if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
+    MATRIX_DIR="$WORK/controller-profile-matrix-$STAMP"
+    /bin/mkdir -p "$MATRIX_DIR"
+    INDEX="$MATRIX_DIR/index.tsv"
+    printf 'case\texpected_identity\texit_status\tconsole_log\tstructured_report\n' > "$INDEX"
+    MATRIX_FAILED=0
+    candidates=(
+        "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|auto|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
+        "generic-cafe-auto-enumeration-external-product-string-intel-hci-capture-first-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; neutral product name; Intel HCI replies"
+        "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; internal product name; generic HCI replies"
+        "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s|explicit|0A5C:21E8; published BCM20702-family identity and descriptor profile"
+        "native-usb-broadcom-id-only-asus-bt400-0b05-17cb-capture-first-hold-20s|explicit|0B05:17CB; ASUS BT-400 identity on shared BCM20702 test profile"
+        "csr-e0-full-developer-capture-first-explicit-restart-5s|explicit|0A12:0001; CSR-style identity and standard HCI interface"
+    )
+    for entry in "${candidates[@]}"; do
+        case_name="${entry%%|*}"
+        entry_data="${entry#*|}"
+        config_mode="${entry_data%%|*}"
+        identity_description="${entry_data#*|}"
+        case_log="$MATRIX_DIR/$case_name.log"
+        echo
+        echo "Controller profile: $identity_description"
+        set +e
+        /usr/bin/python3 tools/Run-Bluetooth-Switch-Matrix.py \
+            --case "$case_name" --native --client "$CLIENT" --server "$SERVER" \
+            --keychain "$KEYCHAIN" --configuration "$config_mode" --quick --audio-only --observe-seconds 20 \
+            --skip-interface-probes 2>&1 | /usr/bin/tee "$case_log"
+        CASE_STATUS=${PIPESTATUS[0]}
+        set -e
+        CASE_DIR="$(/usr/bin/sed -n 's/^Logs: //p' "$case_log" | /usr/bin/head -n 1)"
+        SUMMARY_FILE=""
+        if [[ -n "$CASE_DIR" && -f "$CASE_DIR/summary.json" ]]; then
+            SUMMARY_FILE="$CASE_DIR/summary.json"
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\n' \
+            "$case_name" "$identity_description" "$CASE_STATUS" "$case_log" "$SUMMARY_FILE" >> "$INDEX"
+        if [[ "$CASE_STATUS" != "0" ]]; then
+            MATRIX_FAILED=1
+            echo "Case returned $CASE_STATUS; the runner's cleanup/recovery path handled teardown. Continuing." >&2
+        fi
+        /bin/sleep 5
+    done
+    echo
+    echo "Controller profile matrix index: $INDEX"
+    echo "Interpret HCI ownership and commands from each structured report; USB enumeration alone is not attach success."
+    if [[ "$MATRIX_FAILED" == "1" ]]; then
+        echo "One or more cases reported failure; inspect per-case logs and recovery snapshots." >&2
+        exit 1
+    fi
+elif [[ "$NATIVE_BROADCOM_FALLBACK_MATRIX" == "1" ]]; then
     MATRIX_DIR="$WORK/native-broadcom-fallback-$STAMP"
     /bin/mkdir -p "$MATRIX_DIR"
     INDEX="$MATRIX_DIR/index.tsv"
