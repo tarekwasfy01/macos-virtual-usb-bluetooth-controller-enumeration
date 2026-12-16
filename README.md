@@ -1,4 +1,4 @@
-# Virtual USB Bluetooth Controller
+# macOS Virtual USB Bluetooth Controller Enumeration
 
 A USB/IP Bluetooth HCI controller emulator for macOS experiments. The main
 project is the virtual USB Bluetooth dongle: it exports a USB Bluetooth
@@ -8,14 +8,15 @@ controller can expose; audio is an example, not the project's primary goal.
 
 ## Status
 
-The virtual controller has been enumerated and opened by `bluetoothd` on the
-development iMac. In that capture-first run, the configured USB device was
-owned by `bluetoothd`, and the daemon exchanged HCI traffic with it. The audio
-lab separately connected emulated headset profiles; its A2DP probe measured
-SBC media and decoded a 440 Hz tone. These results are specific to the tested
-machine and its configuration. The iMac had OpenCore Bluetooth components
-loaded, so this does not establish compatibility with stock macOS or every
-Mac. See [the findings ledger](docs/FINDINGS.md) for the evidence and limits.
+The virtual controller has been configured, opened by `bluetoothd`, and sent
+through HCI initialization in capture-first experiments on one development
+iMac. Four USB identity profiles reached that path sequentially, but macOS
+continued to report its internal-controller selection path; the tests do not
+prove normal external-dongle selection or simultaneous controllers. Earlier
+A2DP runs carried media, but results were not repeatable. The iMac had OpenCore
+Bluetooth components loaded, so none of these results establishes stock macOS
+or cross-Mac compatibility. See [the findings ledger](docs/FINDINGS.md) and
+[the live test guide](docs/LIVE-TESTING.md) for evidence, commands and limits.
 
 This is a research/test project, not a signed consumer driver or an App Store
 product. It does not install a DriverKit extension or kernel extension. The

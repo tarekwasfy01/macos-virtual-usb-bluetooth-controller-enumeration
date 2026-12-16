@@ -22,12 +22,17 @@ import wave
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
-WORK = ROOT / ".mac-toolchain/bluetooth-adoption-matrix"
+WORK = Path(os.environ.get(
+    "VCOM_MATRIX_WORK", str(ROOT / ".mac-toolchain/bluetooth-adoption-matrix"),
+)).expanduser().resolve()
 REPORT = TOOLS / "Report-Bluetooth-Controllers.py"
 HELPER = WORK / "intel-bt-capture"
 MATRIX_ADDRESS = os.environ.get("VCOM_MATRIX_ADDRESS", "127.0.0.1:43393")
 if not re.fullmatch(r"127\.0\.0\.1:[0-9]{1,5}", MATRIX_ADDRESS) or not 1 <= int(MATRIX_ADDRESS.rsplit(":", 1)[1]) <= 65535:
     raise ValueError("VCOM_MATRIX_ADDRESS must be a loopback address with a valid port")
+# The server is launched from removable media on the test laptop; its log may
+# become visible several seconds after the process has opened the listener.
+SERVER_STARTUP_TIMEOUT_SECONDS = 20
 # Capture complete daemon and Bluetooth-subsystem streams separately during
 # the bounded matrix interval. Filter only after collection so new messages do
 # not disappear and daemon-specific counters stay correctly attributed.
@@ -156,6 +161,61 @@ def hci_non_success_command_responses(lines):
                 "packet": packet.hex(" ").upper(),
             })
     return failures
+
+
+def usb_identity_for_profile(profile, broadcom=False):
+    """Return the USB VID/PID actually requested for a controller profile."""
+    identities = {
+        "csr-e0": (0x0A12, 0x0001),
+        "broadcom-asus-bt400": (0x0B05, 0x17CB),
+        "broadcom-module-6417": (0x0A5C, 0x6417),
+        "broadcom-bcm2070-217d": (0x0A5C, 0x217D),
+        "intel-reference-generic-identity-broadcom-0a5c-21e8": (0x0A5C, 0x21E8),
+        "intel-reference-generic-identity-asus-0b05-17cb": (0x0B05, 0x17CB),
+        "intel-reference-generic-identity-csr-0a12-0001": (0x0A12, 0x0001),
+    }
+    if profile in identities:
+        return identities[profile]
+    if profile in (
+        "intel-clone", "intel-clone-internal-connector",
+        "intel-clone-bulk-alt", "intel-clone-product-name",
+    ):
+        return 0x8087, 0x0032
+    if broadcom:
+        return 0x0A5C, 0x21E8
+    return 0xCAFE, 0x4012 if profile == "intel-reference-generic-product-name-pid4012" else 0x4011
+
+
+def identity_profile_for_usb_profile(profile, broadcom=False):
+    """Human-readable identity label for reports, using the same profile map as the runner."""
+    labels = {
+        "intel-clone": "intel-8087-0032-local-test-clone",
+        "intel-clone-internal-connector": "intel-8087-0032-local-test-clone",
+        "intel-clone-bulk-alt": "intel-8087-0032-local-test-clone",
+        "intel-clone-product-name": "intel-8087-0032-local-test-clone",
+        "csr-e0": "csr-0a12-0001-identity-probe",
+        "broadcom-asus-bt400": "broadcom-bcm20702-asus-0b05-17cb-test",
+        "broadcom-module-6417": "broadcom-bcm20702-module-0a5c-6417-test",
+        "broadcom-bcm2070-217d": "broadcom-bcm2070-0a5c-217d-id-only-test",
+        "intel-reference-generic-identity-broadcom-0a5c-21e8": "identity-only-broadcom-0a5c-21e8-with-intel-reference-descriptors",
+        "intel-reference-generic-identity-asus-0b05-17cb": "identity-only-asus-0b05-17cb-with-intel-reference-descriptors",
+        "intel-reference-generic-identity-csr-0a12-0001": "identity-only-csr-0a12-0001-with-intel-reference-descriptors",
+    }
+    if profile in labels:
+        return labels[profile]
+    if profile in (
+        "intel-reference-generic", "intel-reference-generic-bulk-alt",
+        "intel-reference-generic-product-name", "intel-reference-generic-intel-hci",
+        "intel-reference-generic-product-name-intel-hci",
+        "intel-reference-generic-external-product-name-intel-hci",
+        "intel-reference-generic-external-product-name",
+        "intel-reference-generic-product-name-pid4012",
+    ):
+        vendor, product = usb_identity_for_profile(profile, broadcom)
+        return f"project-cafe-{product:04x}-with-captured-intel-descriptors"
+    if broadcom:
+        return "broadcom-bcm20702-test"
+    return "project-default"
 
 
 def cases():
@@ -382,7 +442,7 @@ def cases():
     for suffix in ("broadcom-0a5c-21e8", "asus-0b05-17cb", "csr-0a12-0001"):
         profile = f"intel-reference-generic-identity-{suffix}"
         yield f"identity-{suffix}-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s", (
-            profile, "full", "developer", "capture-first", "automatic", 5, False,
+            profile, "full", "developer", "capture-first", "explicit", 5, False,
         )
 
     # Native USB HCI class/IAD descriptor fixture with known Broadcom USB
@@ -693,26 +753,47 @@ def count_bluetooth_usb_identity_retries(daemon_log):
     ))
 
 
+def run_snapshot_command(folder, phase, label, command, timeout):
+    """Run one diagnostic command without letting a hung tool abort a case."""
+    output_path = folder / f"{phase}.{label}"
+    error_path = folder / f"{phase}.{label}.err"
+    try:
+        with output_path.open("w") as out, error_path.open("w") as err:
+            result = subprocess.run(command, stdout=out, stderr=err,
+                                    check=False, timeout=timeout)
+        if result.returncode:
+            with error_path.open("a") as err:
+                err.write(f"\nSNAPSHOT_COMMAND_EXIT_STATUS={result.returncode}\n")
+            return False
+        error_path.unlink(missing_ok=True)
+        return True
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        with error_path.open("a") as err:
+            err.write(f"SNAPSHOT_COMMAND_FAILED={type(exc).__name__}: {exc}\n")
+        if output_path.suffix == ".json" and output_path.stat().st_size == 0:
+            output_path.write_text("{}\n")
+        return False
+
+
 def snapshot(folder, phase, full=True, audio=False):
     (folder / f"{phase}.time").write_text(time.strftime("%Y-%m-%dT%H:%M:%S%z") + "\n")
-    with (folder / f"{phase}.json").open("w") as out:
-        subprocess.run([sys.executable, str(REPORT), "--fast"], stdout=out, check=True, timeout=10)
-    with (folder / f"{phase}.ioreg").open("w") as out:
-        # Preserve the complete USB tree and interface clients, not just device
-        # nodes: bluetoothd may own an interface without owning the device node.
-        subprocess.run(["/usr/sbin/ioreg", "-p", "IOUSB", "-l", "-w0"],
-                       stdout=out, check=True, timeout=4)
-    with (folder / f"{phase}.interfaces.ioreg").open("w") as out:
-        subprocess.run(["/usr/sbin/ioreg", "-r", "-c", "IOUSBHostInterface", "-l", "-w0"],
-                       stdout=out, check=False, timeout=4)
+    run_snapshot_command(folder, phase, "json",
+                         [sys.executable, str(REPORT), "--fast"], 10)
+    # Preserve the complete USB tree and interface clients, not just device
+    # nodes: bluetoothd may own an interface without owning the device node.
+    run_snapshot_command(folder, phase, "ioreg",
+                         ["/usr/sbin/ioreg", "-p", "IOUSB", "-l", "-w0"], 8)
+    run_snapshot_command(folder, phase, "interfaces.ioreg",
+                         ["/usr/sbin/ioreg", "-r", "-c", "IOUSBHostInterface", "-l", "-w0"], 8)
     if phase in ("virtual-attached", "during", "after-bluetoothd-restart",
                  "after-second-bluetoothd-restart", "recovered"):
         # Preserve provider ancestry both before capture (a stable comparison
         # with the physical controller) and during capture (the switch state).
         # The USB plane and interface-only dump do not contain this full chain.
-        with (folder / f"{phase}.services.ioreg").open("w") as out:
-            subprocess.run(["/usr/sbin/ioreg", "-p", "IOService", "-l", "-w0"],
-                           stdout=out, check=False, timeout=8)
+        # IOService enumeration can hang while UserHCI drains a virtual device.
+        # Keep the query bounded and save the timeout separately from the case.
+        run_snapshot_command(folder, phase, "services.ioreg",
+                             ["/usr/sbin/ioreg", "-p", "IOService", "-l", "-w0"], 8)
     if phase in ("before", "virtual-attached", "during", "after-bluetoothd-restart",
                  "after-second-bluetoothd-restart", "recovered"):
         capture_driver_inventory(folder, phase)
@@ -725,13 +806,23 @@ def snapshot(folder, phase, full=True, audio=False):
                                ("SPUSBDataType", "usb")))
         data_types.append(("SPAudioDataType", "audio"))
         for data_type, suffix in data_types:
-            result = subprocess.run(
-                ["/usr/sbin/system_profiler", data_type, "-json", "-timeout", "8"],
-                capture_output=True, text=True, timeout=12,
-            )
-            (folder / f"{phase}.{suffix}.json").write_text(result.stdout or "{}")
-            if result.stderr:
-                (folder / f"{phase}.{suffix}.err").write_text(result.stderr)
+            output_path = folder / f"{phase}.{suffix}.json"
+            error_path = folder / f"{phase}.{suffix}.err"
+            try:
+                result = subprocess.run(
+                    ["/usr/sbin/system_profiler", data_type, "-json", "-timeout", "8"],
+                    capture_output=True, text=True, timeout=12,
+                )
+                output_path.write_text(result.stdout or "{}")
+                if result.stderr:
+                    error_path.write_text(result.stderr)
+                elif result.returncode == 0:
+                    error_path.unlink(missing_ok=True)
+                else:
+                    error_path.write_text(f"SNAPSHOT_COMMAND_EXIT_STATUS={result.returncode}\n")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                output_path.write_text("{}\n")
+                error_path.write_text(f"SNAPSHOT_COMMAND_FAILED={type(exc).__name__}: {exc}\n")
 
 
 def capture_driver_inventory(folder, phase):
@@ -2354,18 +2445,42 @@ def record_capture_release(folder):
     handoff_path.write_text(json.dumps(handoff, indent=2) + "\n")
 
 
+def coreaudio_default_bluetooth_output_matches(inventory_text, output_name):
+    """Return true only when System Profiler confirms this Bluetooth output is default."""
+    try:
+        inventory = json.loads(inventory_text)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return False
+    sections = inventory.get("SPAudioDataType", []) if isinstance(inventory, dict) else []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        for device in section.get("_items", []):
+            if not isinstance(device, dict):
+                continue
+            if (device.get("_name") == output_name and
+                    device.get("coreaudio_default_audio_output_device") == "spaudio_yes" and
+                    device.get("coreaudio_device_transport") == "coreaudio_device_type_bluetooth" and
+                    device.get("coreaudio_device_output")):
+                return True
+    return False
+
+
 def run_a2dp_playback_probe(folder, server_log, output_name, capture_proc):
-    """Play a quiet tone only after the native helper selected the virtual output."""
+    """Play a quiet tone only after the exact virtual Bluetooth output is verified."""
     result = {
         "requested": True,
         "output_name": output_name,
         "selection_marker_seen": False,
+        "coreaudio_default_output_verified": False,
+        "playback_gate": None,
         "played": False,
         "afplay_exit_status": None,
         "media_start_signal_seen": False,
         "media_rtp_sbc_packets": 0,
     }
     deadline = time.monotonic() + 35
+    next_audio_inventory_at = time.monotonic() + 3
     marker = f"COREAUDIO selected output={output_name}"
     while time.monotonic() < deadline:
         if capture_proc is not None and capture_proc.poll() is not None:
@@ -2378,10 +2493,32 @@ def run_a2dp_playback_probe(folder, server_log, output_name, capture_proc):
             result["log_read_error"] = str(exc)
         if marker in text:
             result["selection_marker_seen"] = True
+            result["playback_gate"] = "native-selection-marker"
             break
+        if time.monotonic() >= next_audio_inventory_at:
+            next_audio_inventory_at = time.monotonic() + 4
+            try:
+                inventory = subprocess.run(
+                    ["/usr/sbin/system_profiler", "SPAudioDataType", "-json", "-timeout", "6"],
+                    capture_output=True, text=True, timeout=8, check=False,
+                )
+                inventory_path = folder / "a2dp-coreaudio-inventory.json"
+                inventory_path.write_text(inventory.stdout or "{}\n")
+                if inventory.returncode != 0:
+                    (folder / "a2dp-coreaudio-inventory.err").write_text(
+                        f"system_profiler exit status {inventory.returncode}\n{inventory.stderr}"
+                    )
+                else:
+                    (folder / "a2dp-coreaudio-inventory.err").unlink(missing_ok=True)
+                if coreaudio_default_bluetooth_output_matches(inventory.stdout, output_name):
+                    result["coreaudio_default_output_verified"] = True
+                    result["playback_gate"] = "system-profiler-default-bluetooth-output"
+                    break
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                result["coreaudio_inventory_error"] = f"{type(exc).__name__}: {exc}"
         time.sleep(0.25)
 
-    if result["selection_marker_seen"]:
+    if result["playback_gate"]:
         wav_path = folder / "a2dp-playback-probe.wav"
         sample_rate = 44100
         frame_count = sample_rate * 3
@@ -2411,7 +2548,10 @@ def run_a2dp_playback_probe(folder, server_log, output_name, capture_proc):
             result["error"] = str(exc)
         result["finished_at"] = datetime.now().astimezone().isoformat(timespec="milliseconds")
     else:
-        result.setdefault("error", "Core Audio output-selection marker not observed within 35 seconds")
+        result.setdefault(
+            "error",
+            "neither the native output-selection marker nor a matching default Bluetooth output was observed within 35 seconds",
+        )
 
     try:
         text = server_log.read_text(errors="replace") if server_log.is_file() else ""
@@ -2499,19 +2639,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
              probe_a2dp_playback=False):
     profile, speed, _, order, config, settle, broadcom = row
     sco_as_bulk = bool((server_overrides or {}).get("sco_endpoints_as_bulk"))
-    target_vendor, target_product = (
-        (0x8087, 0x0032) if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-bulk-alt", "intel-clone-product-name") else
-        (0x0A12, 0x0001) if profile == "csr-e0" else
-        (0x0B05, 0x17CB) if profile == "broadcom-asus-bt400" else
-        (0x0A5C, 0x6417) if profile == "broadcom-module-6417" else
-        (0x0A5C, 0x217D) if profile == "broadcom-bcm2070-217d" else
-        (0x0A5C, 0x21E8) if profile == "intel-reference-generic-identity-broadcom-0a5c-21e8" else
-        (0x0B05, 0x17CB) if profile == "intel-reference-generic-identity-asus-0b05-17cb" else
-        (0x0A12, 0x0001) if profile == "intel-reference-generic-identity-csr-0a12-0001" else
-        (0x0A5C, 0x21E8) if broadcom else
-        (0xCAFE, 0x4012) if profile == "intel-reference-generic-product-name-pid4012" else
-        (0xCAFE, 0x4011)
-    )
+    target_vendor, target_product = usb_identity_for_profile(profile, broadcom)
     if restart_bluetoothd_after_capture and order != "capture-first":
         raise ValueError("bluetoothd restart test requires attach_order=capture-first")
     WORK.mkdir(parents=True, exist_ok=True)
@@ -2598,7 +2726,12 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         # that drain, which made the kernel report failed endpointDestroy and
         # an unrecoverable UserHCI exception. Give the attached client enough
         # time to complete its own graceful teardown before considering SIGKILL.
-        timeout = 45 if key == "attach" else 12
+        # The laptop's UserHCI drain took ~46 seconds from shutdown request to
+        # controller stop. A 45-second deadline killed the client just before
+        # its own teardown completed and left the follow-up ioreg snapshot
+        # blocked. Leave a wider window for orderly DeviceDestroy/controller
+        # shutdown before using the existing forced cleanup fallback.
+        timeout = 75 if key == "attach" else 12
         try:
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -2607,7 +2740,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
                 print("Capture cleanup has not completed.", file=sys.stderr)
             else:
                 if key == "attach":
-                    print("USB/IP client did not finish graceful UserHCI teardown within 45 seconds.", file=sys.stderr)
+                    print(f"USB/IP client did not finish graceful UserHCI teardown within {timeout} seconds; forcing process cleanup.", file=sys.stderr)
                 proc.kill()
                 proc.wait()
 
@@ -2769,7 +2902,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             elif key == "sco_endpoints_as_bulk" and value:
                 command.append("--usb-diagnostic-sco-as-bulk")
         proc, path = spawn("server", command)
-        if not wait_for(path, "listening on", proc, 4):
+        if not wait_for(path, "listening on", proc, SERVER_STARTUP_TIMEOUT_SECONDS):
             detail = path.read_text(errors="replace").strip()[-1000:]
             raise RuntimeError(f"USB/IP server failed to start on {MATRIX_ADDRESS}; see {path}: {detail}")
         if order in ("virtual-first", "control"):
@@ -3220,20 +3353,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         r"exact-sco-alt=(\d+) select=0x([0-9a-fA-F]{8})", sco_probe,
     )
     sco_pipe_evidence = sco_pipe_api_evidence(sco_probe)
-    target_vendor = 0x8087 if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-bulk-alt", "intel-clone-product-name") else (0x0A5C if broadcom else 0xCAFE)
-    if profile == "csr-e0":
-        target_vendor, target_product = 0x0A12, 0x0001
-    elif profile == "broadcom-asus-bt400":
-        target_vendor, target_product = 0x0B05, 0x17CB
-    elif profile == "broadcom-module-6417":
-        target_vendor, target_product = 0x0A5C, 0x6417
-    elif profile == "broadcom-bcm2070-217d":
-        target_vendor, target_product = 0x0A5C, 0x217D
-    else:
-        target_product = 0x0032 if profile in (
-            "intel-clone", "intel-clone-internal-connector",
-            "intel-clone-bulk-alt", "intel-clone-product-name",
-        ) else (0x21E8 if broadcom else (0x4012 if profile == "intel-reference-generic-product-name-pid4012" else 0x4011))
+    target_vendor, target_product = usb_identity_for_profile(profile, broadcom)
     interface_scan_identity_results = [
         row for row in interface_scan_by_identity
         if row["vendor_id"] == target_vendor and row["product_id"] == target_product
@@ -3485,21 +3605,7 @@ def run_case(name, row, client, server, keychain=None, quick=False,
         "client_graceful_shutdown_log_marker": next((line.strip() for line in reversed(attach_log.splitlines())
                                                        if "USB/IP attach shutdown:" in line), None),
         **deferred_no_worker_acks,
-        "identity_profile": (
-            "intel-8087-0032-local-test-clone" if profile in ("intel-clone", "intel-clone-internal-connector", "intel-clone-bulk-alt", "intel-clone-product-name") else
-            "project-cafe-4011-with-captured-intel-descriptors" if profile in (
-                "intel-reference-generic", "intel-reference-generic-bulk-alt",
-                "intel-reference-generic-product-name",
-                "intel-reference-generic-intel-hci",
-                "intel-reference-generic-product-name-intel-hci",
-                "intel-reference-generic-external-product-name-intel-hci",
-            ) else
-            "csr-0a12-0001-identity-probe" if profile == "csr-e0" else
-            "broadcom-bcm20702-asus-0b05-17cb-test" if profile == "broadcom-asus-bt400" else
-            "broadcom-bcm20702-module-0a5c-6417-test" if profile == "broadcom-module-6417" else
-            "broadcom-bcm2070-0a5c-217d-id-only-test" if profile == "broadcom-bcm2070-217d" else
-            "broadcom-bcm20702-test" if broadcom else "project-default"
-        ),
+        "identity_profile": identity_profile_for_usb_profile(profile, broadcom),
         "descriptor_profile": (
             "diagnostic-invalid-sco-as-bulk" if sco_as_bulk else
             "broadcom-minimal-e0-hci-sco-event64-internal-metadata" if profile == "broadcom-minimal-e0-internal-metadata" else
@@ -3512,6 +3618,9 @@ def run_case(name, row, client, server, keychain=None, quick=False,
             "captured-intel-descriptors-generic-id-with-external-product-name-and-intel-hci" if profile == "intel-reference-generic-external-product-name-intel-hci" else
             "captured-intel-descriptors-generic-id-with-intel-hci" if profile == "intel-reference-generic-intel-hci" else
             "captured-intel-descriptors-generic-id-with-internal-product-name" if profile == "intel-reference-generic-product-name" else
+            "captured-intel-descriptors-with-broadcom-0a5c-21e8-identity-only" if profile == "intel-reference-generic-identity-broadcom-0a5c-21e8" else
+            "captured-intel-descriptors-with-asus-0b05-17cb-identity-only" if profile == "intel-reference-generic-identity-asus-0b05-17cb" else
+            "captured-intel-descriptors-with-csr-0a12-0001-identity-only" if profile == "intel-reference-generic-identity-csr-0a12-0001" else
             "captured-intel-configuration-and-device-metadata-with-project-vid-pid" if profile == "intel-reference-generic" else
             "broadcom-bcm20702a0-e0-iad-alt6" if profile == "broadcom-e0" else
             "broadcom-bcm20702a0-standard-class-IAD-alt6" if profile in ("broadcom", "broadcom-asus-bt400", "broadcom-module-6417", "broadcom-bcm2070-217d") else

@@ -12,6 +12,15 @@ reports are saved below `.mac-toolchain/bluetooth-adoption-matrix/`. See
 [`docs/CONTROLLER-PROFILE-MATRIX.md`](../docs/CONTROLLER-PROFILE-MATRIX.md)
 for prerequisites, case definitions, and result interpretation.
 
+For the focused four-case run from the latest live test (`CAFE:4011`,
+Broadcom `0A5C:21E8`, ASUS `0B05:17CB`, CSR `0A12:0001`), use
+`./tools/Run-Intel-Clone-Attach-Once.command --four-identity-matrix`. For the
+separate baseband/SDP/A2DP playback probe, use
+`./Run-Internal-Name-Capture-Hold-Clean.command --internal-name-a2dp-probe`.
+Both commands must run in a logged-in user's Terminal so local signing and
+sudo prompts stay in that session. The focused run's evidence and limits are
+recorded in [`docs/LIVE-TESTING.md`](../docs/LIVE-TESTING.md).
+
 The matrix tests emulator profiles, not real Apple/Broadcom silicon. In
 particular, changing a VID/PID does not supply a chipset's firmware or prove
 that stock macOS supports that USB device.
@@ -168,7 +177,10 @@ To test actual A2DP output after SDP succeeds, run
 `bash Run-Internal-Name-Capture-Hold-Clean.command --internal-name-a2dp-probe`.
 This keeps the known attach profile, asks the native helper to connect/query
 SDP/select `Virtual Bluetooth Headset`, then plays a quiet three-second tone
-through the selected default output. It writes `a2dp-playback-probe.json`,
+through the selected default output. Playback is gated by the helper's
+selection marker or, if that marker is missing, by System Profiler confirming
+that the exact virtual Bluetooth output is the current default. It writes
+`a2dp-playback-probe.json`,
 `a2dp-playback-probe.log`, and a temporary WAV in that case's ignored
 `.mac-toolchain/bluetooth-adoption-matrix/` directory. The report checks for
 AVDTP Start and captured SBC bytes; process success alone does not establish

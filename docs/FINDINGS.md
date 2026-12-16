@@ -1,6 +1,121 @@
-# Findings (as of 2026-12-15)
+# Findings (as of 2026-12-16)
 
 This is an evidence ledger, not a claim that macOS's private Bluetooth transport implementation is fully understood.
+
+## Consolidated current state
+
+The project is a USB/IP Bluetooth HCI emulator and a collection of local
+macOS diagnostics. Its central experiment is whether the macOS Bluetooth stack
+will open a virtual USB Bluetooth device attached to the UserHCI controller.
+The strongest current result is **virtual open and HCI startup traffic**, not
+normal external-dongle selection and not four simultaneous controllers.
+
+### What the live runs establish
+
+- The host's built-in Intel `8087:0032` controller is a USB device. The
+  development capture helper can temporarily take exclusive ownership of it,
+  allow a capture-first virtual-device test, then release it so macOS can
+  re-enumerate the physical controller. `uhubctl` found no compatible
+  switchable hub on this iMac; this matrix uses the capture helper, not USB
+  port power switching.
+- The four-profile run indexed at
+  `.mac-toolchain/bluetooth-adoption-matrix/four-identity-matrix-20261216-185827/index.tsv`
+  completed four cases sequentially. In every case the virtual USB device was
+  configured, `BTDeviceOpen` was attributed to its virtual location, the
+  during-capture IORegistry snapshot named `bluetoothd` as owner, HCI Reset
+  was observed, and a `Stack initialization complete` marker appeared. No
+  HCI-initialization-failed marker appeared. The per-case counts are in
+  [`LIVE-TESTING.md`](LIVE-TESTING.md).
+- The device-side USB/IP trace alone cannot identify its packet sender. The
+  `BTDeviceOpen` location attribution and matching exclusive-owner snapshot
+  corroborate that the virtual device was opened by `bluetoothd` during these
+  runs. The report's stricter selection field still says
+  `internal-path-selected`; `External Bluetooth dongle was not found` also
+  remains. So the daemon opened the virtual candidate through an internal
+  compatibility/fallback path, while normal third-party controller selection
+  remains unproven.
+- The four cases are not four different complete chip emulations. They use
+  one shared Intel-reference USB descriptor/HCI response profile and vary the
+  USB identity: generic `CAFE:4011`, Broadcom-family `0A5C:21E8`, ASUS `0B05:17CB`,
+  and CSR-style `0A12:0001`. Identity changes alone do not provide each
+  chipset's firmware or prove native macOS support.
+- The physical Intel controller was present again in each recovered snapshot.
+  Each orderly virtual-client shutdown was followed by one AppleUSBUserHCI
+  exception, with none attributed to active traffic. Treat this as a teardown
+  warning and verify built-in Bluetooth recovery after every live matrix.
+
+### What remains unproven
+
+- The test Mac is not a stock macOS baseline: `BlueToolFixup 2.7.3` and
+  `IntelBluetoothFirmware 2.5.0` were loaded. Results do not establish
+  App-Store-compatible deployment or behavior on another Mac.
+- The reports contain `status_408` and `read_local_version_failed` markers
+  despite the stack-init-complete markers. Some vendor-specific commands also
+  returned non-success HCI statuses (`0xFD3C`, `0xFD47`, `0xFCE9`, among
+  others). This path is not a clean, byte-accurate clone of Intel or Broadcom
+  hardware.
+- A2DP profile setup and CoreAudio output publication have been observed.
+  Earlier runs captured SBC media and once decoded a clean 440 Hz tone, while
+  another run decoded near-silence. In the 2026-12-16 run, macOS configured
+  and opened the A2DP channel and listed the virtual headset as the default
+  output, but the test gate skipped `afplay`; no AVDTP Start or media packets
+  were produced. The probe now has a System Profiler fallback gate, but that
+  change still needs a new live run.
+- HFP discovery or CoreAudio input publication does not prove microphone
+  capture. Host-recorded microphone PCM over SCO/eSCO has not been verified
+  end to end.
+- The earlier USB-audio experiments did not establish a working isochronous
+  audio pipe through UserHCI. The Bluetooth route avoids making that an
+  assumption for the controller-attach experiment; it does not prove all SCO
+  transport variants work.
+- A `BTDeviceOpen`, HCI Reset, successful emulator self-test, or descriptor
+  enumeration alone is not proof of persistent controller adoption. Keep
+  USB enumeration, daemon ownership, HCI exchange, stack initialization,
+  profile state, actual media/input payloads, and recovery as separate checks.
+
+Raw per-run logs, key material, provisioning profiles, PacketLogger sessions,
+physical addresses, machine paths, and host identifiers are intentionally
+kept out of Git. The detailed run folders live under the ignored
+`.mac-toolchain/` directory; only sanitized observations and fixtures belong
+in this evidence ledger.
+
+## 2026-12-15 22:58: Identity-only cases reach PoweredOn; native Broadcom topology still fails scan
+
+The attached controller-profile matrix is recorded at
+`.mac-toolchain/bluetooth-adoption-matrix/controller-profile-matrix-20261215-225858/index.tsv`.
+With captured Intel interface descriptors, the internal product string, and
+the Intel HCI response profile, each identity-only case (`CAFE:4011`,
+`0A5C:21E8`, `0B05:17CB`, and `0A12:0001`) was configured, had a
+`BTDeviceOpen` attributed to the virtual UserHCI location, and received 143–157
+HCI commands. The first four daemon logs each contain `Stack initialization
+complete`, `PoweredOn`, and `Bluetooth state changed: PoweredOn`; none contains
+`HCI initialization failed`. This is evidence that the UserHCI USB/IP path can
+carry a full startup exchange on this host.
+
+The selection path matters: during the virtual runs, `bluetoothd` logged
+`External Bluetooth dongle was not found`, set `gUseInternalController` to
+`TRUE`, reported the default chipset as `BCM_4350C2`, then opened
+`Bluetooth USB Host Controller` at the virtual LocationID. When capture was
+released, it switched back to the physical Intel location. The result is a
+virtual controller opened through the internal-fallback path, not proof that
+macOS accepted a third-party controller as a normal external dongle. The host
+also had `BlueToolFixup` and `IntelBluetoothFirmware` loaded, so this does not
+establish behavior on an unmodified Mac.
+
+The neutral product-string control received no `BTDeviceOpen` and no HCI
+traffic. Conversely, the published Broadcom and ASUS-shaped descriptor profiles
+were configured but returned `FoundBluetoothInterfaces() == false` and got no
+HCI traffic. The identity-only A/B therefore points at the descriptor topology
+and product classification, rather than VID/PID alone. The broader matrix now
+adds three two-interface Broadcom cases (minimal E0/SCO, 64-byte event endpoint,
+and Intel-like BCD/string metadata) to isolate the extra IAD/diagnostic/DFU
+interfaces in that rejected profile.
+
+The Intel-reference HCI responses are not a clean match for the internal-name
+path: startup issues Broadcom vendor opcodes such as `FC79`, `FCFE`, and `FCE9`,
+as well as Intel-specific opcodes. Some optional replies are non-success, but
+the first four cases still reach `PoweredOn`. Do not infer native Broadcom
+firmware compatibility or headset audio from that milestone.
 
 ## 2026-12-15: related headset projects and what they can (and cannot) solve
 
@@ -592,3 +707,35 @@ The probe only attempts playback after the named virtual output was selected. A 
 The December 15 `--internal-name-a2dp-probe` run established a further milestone: virtual USB ownership by `bluetoothd`, HCI command traffic, AVDTP discovery/configuration/open/start, CoreAudio selecting `Virtual Bluetooth Headset`, and the A2DP bridge reporting active. `afplay` completed successfully. The first JSON report incorrectly said the SBC capture was absent because it looked in the server-output root; the media is written under `server-output/Cable-1/`. The captured RTP/SBC file is 294,984 bytes and the decoded stereo WAV is 308,480 frames at 44.1 kHz (6.995 seconds). Its measured RMS is only 2.3 PCM units and the 440 Hz probe component is absent, so this proves encoded A2DP media reached the emulator's decoder but does **not** prove the tone reached it or that audible output works. The first summary bug is fixed; new matrix and CLI reports include the real `Cable-*` paths and decoded-PCM level/tone metrics to distinguish media traffic from actual audio samples.
 
 `Bluetooth-Lab.command` and `tools/Bluetooth-Lab.py` provide a persistent interactive test bench. The known USB/IP server runs independently of the bounded physical-controller capture; CLI commands can adopt, connect/query SDP, route CoreAudio, play a probe, inspect redacted live logs, and stop components separately. The `exit` command intentionally leaves the USB/IP server running; `server stop` stops it explicitly. Raw logs remain local under the ignored `.mac-toolchain/Bluetooth-Lab/` folder.
+
+## 2026-12-16 18:11: Capture-first internal-name rerun
+
+The run `generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s.179buq7w` used VID/PID `CAFE:4011`, the captured Intel USB descriptor set, the internal product string, and the Intel HCI emulation profile. USB configuration succeeded. `bluetoothd` logged two `BTDeviceOpen` events attributed to virtual LocationID `0x80100000`; the active snapshot showed configuration 1 and `bluetoothd` as exclusive owner. USB/IP observed HCI Reset, 235 control-side HCI commands, and 297 interrupt-IN events. The log analyzer counted two `Stack initialization complete` markers and zero HCI-initialization-failed markers. However, the controller-selection result remained `internal-path-selected`, with two `External Bluetooth dongle was not found` markers. This is evidence of a virtual open and HCI initialization attempt, not durable selection as the Mac's primary controller.
+
+The virtual headset did connect: `bluetoothd` configured SBC at 44.1 kHz, opened the A2DP streaming channel, and published the audio device. The during-capture System Profiler snapshot listed `Virtual Bluetooth Headset` as the default output. However, the opt-in A2DP probe timed out waiting 35 seconds for its CoreAudio output-selection marker, so `afplay` did not run. No AVDTP Start, RTP/SBC media packets, or decoded PCM were captured. Thus profile setup and output publication succeeded, but this run contains no actual A2DP media transfer. The output-inventory/marker mismatch identified a test-harness gap. The runner now allows a verified System Profiler default-Bluetooth-output record for the exact target name as an alternate playback gate; the new unit tests verify this fallback and reject non-default or non-Bluetooth outputs. The fix is not yet validated by a new live run.
+
+Non-success HCI command responses included `0xFD3C` (status `0x0C`), `0xFD47` (status `0x01`), repeated `0xFCE9` (status `0x11`), and `0x1408` (status `0x01`); stack-init log markers do not establish that these vendor commands were accepted. The USB/IP trace alone cannot name the sender, so HCI traffic is correlated with the daemon's exact-location `BTDeviceOpen` and exclusive-owner snapshot rather than treated as self-attributing.
+
+The USB/IP client logged clean shutdown. One AppleUSBUserHCI exception was attributed to after clean client shutdown, with none during active traffic. The report's recovered snapshot did not contain the virtual device. Case logs and `summary.json` are local-only under the ignored `.mac-toolchain/bluetooth-adoption-matrix/` directory.
+
+## 2026-12-16 18:58: repeated four-identity capture-first matrix
+
+The index `four-identity-matrix-20261216-185827/index.tsv` records four
+sequential cases, all exit status 0. `CAFE:4011` had two virtual-location
+`BTDeviceOpen` events, 229 USB/IP HCI commands, 233 interrupt events, and two
+stack-init-complete markers. Broadcom `0A5C:21E8` had 1 / 159 / 163 / 1;
+ASUS `0B05:17CB` had 1 / 184 / 188 / 1; CSR-style `0A12:0001` had 1 / 137 /
+141 / 1. All four configured successfully, showed `bluetoothd` as owner of
+the virtual USB device during capture, received HCI Reset, and had zero
+HCI-initialization-failed markers.
+
+This verifies that each identity reached the virtual open/HCI-start path
+sequentially on this host. It does not show simultaneous controllers or
+selection as a normal external dongle: all four still reported
+`internal-path-selected` and `External Bluetooth dongle was not found`. Each
+also had `status_408` and `read_local_version_failed` markers despite the
+stack-init-complete marker. The host had `BlueToolFixup 2.7.3` and
+`IntelBluetoothFirmware 2.5.0` loaded. The internal physical Intel controller
+reappeared after every capture. Each clean client shutdown was followed by one
+AppleUSBUserHCI exception, with none during active traffic. The per-case logs
+and reports remain local under the ignored `.mac-toolchain/` directory.

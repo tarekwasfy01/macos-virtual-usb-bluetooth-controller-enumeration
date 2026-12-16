@@ -21,6 +21,66 @@ ANALYZER_SPEC.loader.exec_module(ANALYZER)
 
 
 class USBSubmitSummaryTests(unittest.TestCase):
+    def test_server_readiness_deadline_allows_slow_usb_stick_startup(self):
+        self.assertGreaterEqual(MATRIX.SERVER_STARTUP_TIMEOUT_SECONDS, 20)
+
+    def test_snapshot_ioreg_timeout_is_recorded_without_aborting_run(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            folder = Path(temp_dir)
+
+            def fake_run(command, stdout=None, stderr=None, check=False, timeout=None, **kwargs):
+                if command[:3] == ["/usr/sbin/ioreg", "-p", "IOService"]:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                if stdout is not None and command[0] == MATRIX.sys.executable:
+                    stdout.write("{}\n")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(MATRIX.subprocess, "run", side_effect=fake_run):
+                MATRIX.snapshot(folder, "recovered", full=False, audio=False)
+
+            error = (folder / "recovered.services.ioreg.err").read_text()
+            self.assertIn("SNAPSHOT_COMMAND_FAILED=TimeoutExpired", error)
+            self.assertTrue((folder / "recovered.ioreg").exists())
+            self.assertTrue((folder / "recovered.interfaces.ioreg").exists())
+            self.assertTrue((folder / "recovered.kmutil-showloaded.txt").exists())
+
+    def test_identity_only_profiles_report_the_requested_usb_ids(self):
+        expected = {
+            "intel-reference-generic-identity-broadcom-0a5c-21e8": (0x0A5C, 0x21E8),
+            "intel-reference-generic-identity-asus-0b05-17cb": (0x0B05, 0x17CB),
+            "intel-reference-generic-identity-csr-0a12-0001": (0x0A12, 0x0001),
+        }
+        for profile, identity in expected.items():
+            with self.subTest(profile=profile):
+                self.assertEqual(MATRIX.usb_identity_for_profile(profile), identity)
+                label = MATRIX.identity_profile_for_usb_profile(profile)
+                self.assertTrue(label.startswith("identity-only-"))
+
+        cases = dict(MATRIX.cases())
+        for case_name in (
+            "identity-broadcom-0a5c-21e8-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s",
+            "identity-asus-0b05-17cb-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s",
+            "identity-csr-0a12-0001-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s",
+        ):
+            self.assertEqual(cases[case_name][4], "explicit")
+
+    def test_generic_profiles_keep_project_ids_in_reports(self):
+        self.assertEqual(
+            MATRIX.usb_identity_for_profile("intel-reference-generic-product-name-pid4012"),
+            (0xCAFE, 0x4012),
+        )
+        self.assertEqual(
+            MATRIX.identity_profile_for_usb_profile("intel-reference-generic"),
+            "project-cafe-4011-with-captured-intel-descriptors",
+        )
+
+    def test_controller_profile_runner_restarts_daemon_during_capture(self):
+        runner = Path(__file__).with_name("Run-Intel-Clone-Attach-Once.command").read_text()
+        self.assertIn("--restart-bluetoothd-after-capture", runner)
+        matrix_loop = runner.split('if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]', 1)[1]
+        matrix_loop = matrix_loop.split("elif [[", 1)[0]
+        self.assertIn("--skip-interface-probes --restart-bluetoothd-after-capture", matrix_loop)
+
     def test_a2dp_playback_probe_waits_for_selected_virtual_output(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             folder = Path(temp_dir)
@@ -42,6 +102,52 @@ class USBSubmitSummaryTests(unittest.TestCase):
             self.assertTrue(result["played"])
             self.assertTrue(result["media_start_signal_seen"])
             self.assertTrue((folder / "a2dp-playback-probe.wav").is_file())
+
+    def test_a2dp_probe_accepts_verified_default_bluetooth_output_without_marker(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            folder = Path(temp_dir)
+            server_log = folder / "server.log"
+            server_log.write_text("A2DP link is connected; no helper marker was emitted\n")
+            inventory = json.dumps({"SPAudioDataType": [{"_items": [{
+                "_name": "Virtual Bluetooth Headset",
+                "coreaudio_default_audio_output_device": "spaudio_yes",
+                "coreaudio_device_output": 2,
+                "coreaudio_device_transport": "coreaudio_device_type_bluetooth",
+            }]}]})
+            system_profiler = subprocess.CompletedProcess(
+                ["/usr/sbin/system_profiler"], 0, stdout=inventory, stderr="",
+            )
+            playback = subprocess.CompletedProcess(
+                ["/usr/bin/afplay"], 0, stdout="", stderr="",
+            )
+            with patch.object(MATRIX.subprocess, "run", side_effect=[system_profiler, playback]) as run:
+                result = MATRIX.run_a2dp_playback_probe(
+                    folder, server_log, "Virtual Bluetooth Headset",
+                    type("Capture", (), {"poll": lambda self: None})(),
+                )
+            self.assertEqual(run.call_count, 2)
+            self.assertFalse(result["selection_marker_seen"])
+            self.assertTrue(result["coreaudio_default_output_verified"])
+            self.assertEqual(result["playback_gate"], "system-profiler-default-bluetooth-output")
+            self.assertTrue(result["played"])
+            self.assertTrue((folder / "a2dp-playback-probe.wav").is_file())
+
+    def test_a2dp_probe_does_not_accept_nondefault_or_nonbluetooth_route(self):
+        inventory = json.dumps({"SPAudioDataType": [{"_items": [{
+            "_name": "Virtual Bluetooth Headset",
+            "coreaudio_default_audio_output_device": "spaudio_no",
+            "coreaudio_device_output": 2,
+            "coreaudio_device_transport": "coreaudio_device_type_bluetooth",
+        }]}]})
+        self.assertFalse(MATRIX.coreaudio_default_bluetooth_output_matches(
+            inventory, "Virtual Bluetooth Headset",
+        ))
+        inventory = inventory.replace("spaudio_no", "spaudio_yes").replace(
+            "coreaudio_device_type_bluetooth", "coreaudio_device_type_unknown",
+        )
+        self.assertFalse(MATRIX.coreaudio_default_bluetooth_output_matches(
+            inventory, "Virtual Bluetooth Headset",
+        ))
 
     def test_sanitized_builtin_descriptor_reference_is_loaded(self):
         reference = MATRIX.captured_intel_usb_descriptor_reference()

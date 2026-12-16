@@ -6,21 +6,39 @@ device at a time and records per-case logs and JSON reports under the ignored
 `.mac-toolchain/bluetooth-adoption-matrix/` directory.
 
 Run only on a dedicated development Mac where temporarily capturing the
-built-in USB Bluetooth controller is acceptable. Capture-first tests briefly
-make the built-in controller unavailable; the runner attempts to restore it
-after each case. Keep a wired keyboard/mouse available and do not interrupt a
-case during its recovery phase. These are local compatibility experiments,
-not evidence that spoofed IDs represent real hardware.
+built-in USB Bluetooth controller and restarting `bluetoothd` during the
+capture window is acceptable. Capture-first tests briefly make the built-in
+controller unavailable; the runner attempts to restore it after each case.
+Keep a wired keyboard/mouse available and do not interrupt a case during its
+recovery phase. These are local compatibility experiments, not evidence that
+spoofed IDs represent real hardware.
 
 ## Cases
 
 | Order | Profile | What it isolates |
 | --- | --- | --- |
 | 1 | `CAFE:4011`, Intel-reference descriptors, internal product name, Intel HCI replies | Best-known generic attach path/control |
-| 2–4 | `0A5C:21E8`, `0B05:17CB`, `0A12:0001`, each using the exact same descriptors/product name/HCI replies as case 1 | Identity-only A/B; separates ID matching from USB topology and HCI profile |
+| 2–4 | `0A5C:21E8`, `0B05:17CB`, `0A12:0001`, each using the exact same descriptors/product name/HCI replies as case 1, with configuration explicitly set to 1 | Identity-only A/B; prevents “not configured” from being mistaken for controller rejection |
 | 5 | Same generic identity and descriptors, neutral product name; explicitly configured | Product-string classification after configuration |
 | 6 | Same generic identity, internal name, generic HCI replies; explicitly configured | HCI response profile effect after configuration |
-| 7–9 | Actual Broadcom reference, ASUS/Broadcom ID-only, and CSR descriptor fixtures; explicitly configured | Separate descriptor-plus-ID probes; not exact chip firmware emulation |
+| 7 | Actual Broadcom reference descriptor fixture | Four-interface composite topology with the reference HCI/SCO endpoints |
+| 8–10 | Broadcom minimal E0, 64-byte event endpoint, and internal-like metadata variants | Removes IAD, diagnostic and DFU interfaces, then varies endpoint size and USB metadata |
+| 11–12 | ASUS/Broadcom ID-only and CSR descriptor fixtures; explicitly configured | Separate descriptor-plus-ID probes; not exact chip firmware emulation |
+
+The next matrix adds three minimal Broadcom topology cases because the latest
+identity-only runs opened the virtual device when using Intel-reference
+descriptors and the internal product string, while the full Broadcom reference
+descriptor returned `FoundBluetoothInterfaces() == false`. Those paired cases
+will show whether the extra composite interfaces or endpoint metadata caused
+that rejection. They still use synthetic BCM20702 HCI responses, not captured
+firmware from those identities.
+
+The first attached identity-only run did not explicitly set configuration on
+its Intel-reference descriptor variants, so all three stayed unconfigured and
+never reached a meaningful `bluetoothd` interface-scan decision. Its report
+also incorrectly labeled those three requested identities as `CAFE:4011`;
+the analyzer now shares the same identity map as the runner. Repeat those cases
+before drawing any conclusion about vendor matching.
 
 The Broadcom/CSR cases reuse emulator logic and are **not exact chipset or
 firmware emulations**. Apple-community Broadcom support packages commonly add
@@ -49,6 +67,9 @@ From the repository root in Terminal:
 ```
 
 The summary index points to each case's console log and structured report.
+The runner restarts `bluetoothd` after attaching/configuring the virtual device
+while the internal Intel device is still captured. This forces a fresh
+enumeration/selection pass before the test releases the built-in controller.
 Unmatched third-party/generic profiles are explicitly set to configuration 1;
 the initial known-good generic case keeps automatic configuration as its
 control. Read outcomes in this order: virtual USB present/configured, `bluetoothd`

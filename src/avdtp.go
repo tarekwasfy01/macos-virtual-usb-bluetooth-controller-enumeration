@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/tarekwasfy01/virtual-usb-bluetooth-controller/src/sbcdecode"
+	"github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration/src/sbcdecode"
 )
 
 type AVDTPState struct {

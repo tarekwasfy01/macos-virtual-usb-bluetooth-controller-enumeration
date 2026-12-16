@@ -14,6 +14,7 @@ CONFIGURATION_OVERRIDE=""
 FCFE_RESPONSE_MATRIX=0
 NATIVE_BROADCOM_FALLBACK_MATRIX=0
 CONTROLLER_PROFILE_MATRIX=0
+FOUR_IDENTITY_MATRIX=0
 AUTO_CONNECT_VIRTUAL_PEER=0
 A2DP_PLAYBACK_PROBE=0
 case "${1:-}" in
@@ -93,8 +94,14 @@ case "${1:-}" in
         CASE="generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s"
         CONTROLLER_PROFILE_MATRIX=1
         ;;
+    --four-identity-matrix)
+        # Reproduce the focused Dec 16 adoption run: one known-good generic
+        # profile plus Broadcom, ASUS and CSR VID/PID-only variations.
+        CASE="generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s"
+        FOUR_IDENTITY_MATRIX=1
+        ;;
     *)
-        echo "Usage: $0 [existing case options | --native-broadcom-fallback-matrix | --controller-profile-matrix]" >&2
+        echo "Usage: $0 [--four-identity-matrix | --controller-profile-matrix | --native-broadcom-fallback-matrix | existing case options]" >&2
         exit 2
         ;;
 esac
@@ -249,7 +256,55 @@ fi
 if [[ "$RESTART_DAEMON" == "1" ]]; then
     RUN_ARGS+=(--restart-bluetoothd-after-capture)
 fi
-if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
+if [[ "$FOUR_IDENTITY_MATRIX" == "1" ]]; then
+    MATRIX_DIR="$WORK/four-identity-matrix-$STAMP"
+    /bin/mkdir -p "$MATRIX_DIR"
+    INDEX="$MATRIX_DIR/index.tsv"
+    printf 'case\texpected_identity\texit_status\tconsole_log\tstructured_report\n' > "$INDEX"
+    MATRIX_FAILED=0
+    candidates=(
+        "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|automatic|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
+        "identity-broadcom-0a5c-21e8-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0A5C:21E8 with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-asus-0b05-17cb-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0B05:17CB with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-csr-0a12-0001-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0A12:0001 with the known-good Intel descriptor/HCI profile; identity-only A/B"
+    )
+    for entry in "${candidates[@]}"; do
+        case_name="${entry%%|*}"
+        entry_data="${entry#*|}"
+        config_mode="${entry_data%%|*}"
+        identity_description="${entry_data#*|}"
+        case_log="$MATRIX_DIR/$case_name.log"
+        echo
+        echo "Focused controller identity: $identity_description"
+        set +e
+        /usr/bin/python3 tools/Run-Bluetooth-Switch-Matrix.py \
+            --case "$case_name" --native --client "$CLIENT" --server "$SERVER" \
+            --keychain "$KEYCHAIN" --configuration "$config_mode" --quick --audio-only \
+            --observe-seconds 20 --skip-interface-probes --restart-bluetoothd-after-capture \
+            2>&1 | /usr/bin/tee "$case_log"
+        CASE_STATUS=${PIPESTATUS[0]}
+        set -e
+        CASE_DIR="$(/usr/bin/sed -n 's/^Logs: //p' "$case_log" | /usr/bin/head -n 1)"
+        SUMMARY_FILE=""
+        if [[ -n "$CASE_DIR" && -f "$CASE_DIR/summary.json" ]]; then
+            SUMMARY_FILE="$CASE_DIR/summary.json"
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\n' \
+            "$case_name" "$identity_description" "$CASE_STATUS" "$case_log" "$SUMMARY_FILE" >> "$INDEX"
+        if [[ "$CASE_STATUS" != "0" ]]; then
+            MATRIX_FAILED=1
+            echo "Case returned $CASE_STATUS; inspect its report and confirm controller recovery before continuing." >&2
+        fi
+        /bin/sleep 5
+    done
+    echo
+    echo "Four-identity matrix index: $INDEX"
+    echo "USB configuration, daemon ownership, HCI Reset, stack initialization, and recovery are separate report fields."
+    if [[ "$MATRIX_FAILED" == "1" ]]; then
+        echo "One or more cases reported failure; inspect per-case logs and recovery snapshots." >&2
+        exit 1
+    fi
+elif [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
     MATRIX_DIR="$WORK/controller-profile-matrix-$STAMP"
     /bin/mkdir -p "$MATRIX_DIR"
     INDEX="$MATRIX_DIR/index.tsv"
@@ -257,12 +312,15 @@ if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
     MATRIX_FAILED=0
     candidates=(
         "generic-cafe-auto-enumeration-intel-hci-internal-product-string-capture-first-hold-20s|automatic|CAFE:4011; Intel-reference descriptors; internal product name; Intel HCI replies"
-        "identity-broadcom-0a5c-21e8-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0A5C:21E8 with the known-good Intel descriptor/HCI profile; identity-only A/B"
-        "identity-asus-0b05-17cb-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0B05:17CB with the known-good Intel descriptor/HCI profile; identity-only A/B"
-        "identity-csr-0a12-0001-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|automatic|0A12:0001 with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-broadcom-0a5c-21e8-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0A5C:21E8 with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-asus-0b05-17cb-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0B05:17CB with the known-good Intel descriptor/HCI profile; identity-only A/B"
+        "identity-csr-0a12-0001-intel-reference-descriptors-internal-name-intel-hci-capture-first-20s|explicit|0A12:0001 with the known-good Intel descriptor/HCI profile; identity-only A/B"
         "generic-cafe-auto-enumeration-external-product-string-intel-hci-capture-first-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; neutral product name; Intel HCI replies"
         "generic-cafe-auto-enumeration-internal-product-string-generic-hci-capture-first-restart-hold-20s|explicit|CAFE:4011; Intel-reference descriptors; internal product name; generic HCI replies"
         "native-usb-broadcom-reference-0a5c-21e8-capture-first-hold-20s|explicit|0A5C:21E8; published BCM20702-family identity and descriptor profile"
+        "broadcom-minimal-e0-full-developer-capture-first-explicit-restart-5s|explicit|0A5C:21E8; Broadcom HCI profile; two-interface E0 HCI/SCO topology without IAD/diagnostic/DFU"
+        "broadcom-minimal-e0-event64-full-developer-capture-first-explicit-restart-5s|explicit|0A5C:21E8; minimal E0 topology with 64-byte event endpoint"
+        "broadcom-minimal-e0-internal-metadata-full-developer-capture-first-explicit-restart-5s|explicit|0A5C:21E8; minimal E0 topology with Intel-like BCD/string metadata"
         "native-usb-broadcom-id-only-asus-bt400-0b05-17cb-capture-first-hold-20s|explicit|0B05:17CB; ASUS BT-400 identity on shared BCM20702 test profile"
         "csr-e0-full-developer-capture-first-explicit-restart-5s|explicit|0A12:0001; CSR-style identity and standard HCI interface"
     )
@@ -278,7 +336,7 @@ if [[ "$CONTROLLER_PROFILE_MATRIX" == "1" ]]; then
         /usr/bin/python3 tools/Run-Bluetooth-Switch-Matrix.py \
             --case "$case_name" --native --client "$CLIENT" --server "$SERVER" \
             --keychain "$KEYCHAIN" --configuration "$config_mode" --quick --audio-only --observe-seconds 20 \
-            --skip-interface-probes 2>&1 | /usr/bin/tee "$case_log"
+            --skip-interface-probes --restart-bluetoothd-after-capture 2>&1 | /usr/bin/tee "$case_log"
         CASE_STATUS=${PIPESTATUS[0]}
         set -e
         CASE_DIR="$(/usr/bin/sed -n 's/^Logs: //p' "$case_log" | /usr/bin/head -n 1)"
