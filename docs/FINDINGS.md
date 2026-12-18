@@ -1,4 +1,4 @@
-# Findings (as of 2026-12-16)
+# Findings (updated 2026-12-19)
 
 This is an evidence ledger, not a claim that macOS's private Bluetooth transport implementation is fully understood.
 
@@ -7,10 +7,31 @@ This is an evidence ledger, not a claim that macOS's private Bluetooth transport
 The project is a USB/IP Bluetooth HCI emulator and a collection of local
 macOS diagnostics. Its central experiment is whether the macOS Bluetooth stack
 will open a virtual USB Bluetooth device attached to the UserHCI controller.
-The strongest current result is **virtual open and HCI startup traffic**, not
-normal external-dongle selection and not four simultaneous controllers.
+The latest reported result is a **successful live virtual-controller attach
+with emulated Bluetooth audio devices connected** on the development iMac.
+Earlier dated matrix observations below are retained as historical evidence;
+some describe intermediate/failing configurations that preceded this result.
 
-### What the live runs establish
+### Latest successful session (maintainer report, 2026-12-19)
+
+The project maintainer reports that the virtual Bluetooth controller was
+active in a live session and that emulated Bluetooth audio devices connected
+to it. This advances the result beyond USB enumeration, `BTDeviceOpen`, and
+HCI initialization: the controller was used for Bluetooth accessory/profile
+connections. The specific run's sanitized `summary.json`, daemon log, and
+USB/IP trace have not yet been added to the public repository, so this entry
+is identified as a maintainer-reported result rather than a fully
+artifact-reproducible matrix case.
+
+The report establishes connected audio devices/profiles, not necessarily
+audible playback or microphone capture. Those require media-level evidence
+(for example AVDTP Start plus non-silent decoded PCM, and separately received
+SCO/eSCO microphone samples). It also does not establish stock-macOS support,
+cross-Mac compatibility, simultaneous controller operation, or App Store
+distribution. Add only sanitized, run-correlated artifacts when available;
+never publish raw keys, addresses, credentials, or host-identifying logs.
+
+### Supporting evidence from earlier live runs
 
 - The host's built-in Intel `8087:0032` controller is a USB device. The
   development capture helper can temporarily take exclusive ownership of it,

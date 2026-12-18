@@ -37,8 +37,11 @@ connected A2DP/HFP profile does not by itself prove media transfer. The
 
 ## Current validation boundary
 
-The development iMac has demonstrated that `bluetoothd` opens the virtual
-controller and that emulated headset profiles connect. An A2DP probe decoded
-captured SBC data into a measured 440 Hz signal. The host-recorded HFP/SCO
+The development iMac has demonstrated a live attach of the virtual controller
+and connection of emulated Bluetooth audio devices. The maintainer's latest
+successful session is summarized in the [findings ledger](FINDINGS.md); its
+sanitized run artifacts have not yet been added. Earlier A2DP probes decoded
+SBC media, with output quality varying between runs. Device/profile connection
+does not alone prove audible playback, and the host-recorded HFP/SCO
 microphone path remains a separate test. The successful host used OpenCore
 Bluetooth components, so results must not be generalized to stock macOS.

@@ -10,7 +10,12 @@ A USB device can enumerate successfully without being selected as the active Blu
 6. Active-controller selection in `bluetoothd` and system Bluetooth APIs.
 7. Pairing, profiles, audio routing, and CoreAudio visibility.
 
-The positive 2026-12-13 experiment reached layer 5 far enough to complete Reset, then failed at the next observed vendor command. It did not demonstrate layers 6 or 7.
+The 2026-12-13 experiment below is a historical intermediate result: it reached
+layer 5 far enough to complete Reset, then failed at the next observed vendor
+command. Later work reached controller attach and audio-device/profile
+connection on the development iMac; see the [latest findings](FINDINGS.md).
+The latest successful session is maintainer-reported and still needs its
+sanitized run artifacts added here before it is independently reproducible.
 
 ## Observed reset flow
 

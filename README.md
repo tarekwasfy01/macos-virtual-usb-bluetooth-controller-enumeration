@@ -8,15 +8,23 @@ controller can expose; audio is an example, not the project's primary goal.
 
 ## Status
 
-The virtual controller has been configured, opened by `bluetoothd`, and sent
-through HCI initialization in capture-first experiments on one development
-iMac. Four USB identity profiles reached that path sequentially, but macOS
-continued to report its internal-controller selection path; the tests do not
-prove normal external-dongle selection or simultaneous controllers. Earlier
-A2DP runs carried media, but results were not repeatable. The iMac had OpenCore
-Bluetooth components loaded, so none of these results establishes stock macOS
-or cross-Mac compatibility. See [the findings ledger](docs/FINDINGS.md) and
-[the live test guide](docs/LIVE-TESTING.md) for evidence, commands and limits.
+**The virtual Bluetooth controller has now attached successfully on the
+development iMac, and emulated Bluetooth audio devices were connected during
+the successful session.** This is the project's key result: the USB/IP device
+was not merely enumerated; macOS's Bluetooth stack used the virtual controller
+and exposed the emulated audio devices. The maintainer reports this result
+from a live run; a sanitized, run-correlated artifact for that latest session
+has not yet been added. Earlier capture-first runs and their more limited
+observations remain in the dated [findings ledger](docs/FINDINGS.md).
+
+This result is specific to the tested iMac and configuration. Previous
+development runs used OpenCore Bluetooth components, and the repository does
+not yet establish compatibility with stock macOS, other Mac models, or every
+Bluetooth chipset. “Audio devices connected” refers to successful profile /
+device connection; it is not by itself a claim of verified audible playback
+or microphone capture. See [the findings ledger](docs/FINDINGS.md),
+[the attach model](docs/ATTACH-AND-ENUMERATION.md), and
+[the live test guide](docs/LIVE-TESTING.md) for evidence and limits.
 
 This is a research/test project, not a signed consumer driver or an App Store
 product. It does not install a DriverKit extension or kernel extension. The

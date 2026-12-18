@@ -1,8 +1,25 @@
 # Live controller adoption and A2DP test
 
-This document records the current, repeatable macOS test workflow for the
-USB/IP Bluetooth controller. It separates USB enumeration, `bluetoothd`
-ownership, HCI initialization, A2DP negotiation, and actual decoded audio.
+This document records the macOS test workflow and dated live observations for
+the USB/IP Bluetooth controller. It separates USB enumeration,
+`bluetoothd` ownership, HCI initialization, profile/device connection, and
+actual decoded audio.
+
+## Latest successful live result
+
+The maintainer reports a successful session on the development iMac in which
+the emulated USB Bluetooth controller became active and emulated Bluetooth
+audio devices connected. This supersedes the earlier capture-first-only
+status as the project's latest outcome. The detailed sanitized run report and
+correlated daemon/USB-IP logs for that session still need to be attached to
+this guide; until then, preserve this as a maintainer-reported result and do
+not use the older failed runs below to describe the current project state.
+
+The reported audio-device connection confirms profile/device attachment, not
+necessarily audible playback or microphone input. Verify those separately by
+capturing AVDTP Start plus non-silent decoded PCM, and received SCO/eSCO PCM
+for microphone input. Prior test runs and their specific host/configuration
+conditions are retained below as historical context.
 
 ## Safety and prerequisites
 
