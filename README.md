@@ -58,6 +58,13 @@ by focused tests. See [examples/audio](examples/audio/README.md) for the
 accessory example and [the audio matrix](docs/AUDIO-MATRIX-2026-12-25.md) for
 the measured macOS boundary.
 
+A later Test Audio run opened both virtual audio directions. It captured 315
+A2DP media packets; decoded PCM contained a 440.6 Hz tone at about -23.1 dBFS.
+The host then completed HCI SCO setup, but selected no USB audio alternate and
+sent no SCO packets through Bulk Serialization. The HFP input probe measured
+digital silence. This confirms the live audio trigger and controller SCO
+setup, while live HFP audio remains unverified.
+
 ## Working controller on the test Mac
 
 The demonstrated controller is the virtual USB Bluetooth HCI controller using
