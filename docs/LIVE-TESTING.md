@@ -1,5 +1,7 @@
 # Live controller adoption and A2DP test
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 This document records the macOS test workflow and dated live observations for
 the USB/IP Bluetooth controller. It separates USB enumeration,
 `bluetoothd` ownership, HCI initialization, profile/device connection, and
@@ -53,12 +55,12 @@ Run the four sequential profiles from this repository's root:
 The sequence keeps the Intel-reference descriptors and HCI response profile
 fixed while varying the USB identity after the generic control:
 
-| Case | USB identity | Configuration |
-| --- | --- | --- |
-| Generic control | `CAFE:4011` | Automatic |
-| Broadcom-family identity | `0A5C:21E8` | Explicit configuration 1 |
-| ASUS BT400 identity | `0B05:17CB` | Explicit configuration 1 |
-| CSR-style identity | `0A12:0001` | Explicit configuration 1 |
+
+- **Case** Generic control · **USB identity** `CAFE:4011` · **Configuration** Automatic
+- **Case** Broadcom-family identity · **USB identity** `0A5C:21E8` · **Configuration** Explicit configuration 1
+- **Case** ASUS BT400 identity · **USB identity** `0B05:17CB` · **Configuration** Explicit configuration 1
+- **Case** CSR-style identity · **USB identity** `0A12:0001` · **Configuration** Explicit configuration 1
+
 
 The index and per-case reports are written under
 `.mac-toolchain/bluetooth-adoption-matrix/four-identity-matrix-*`. Judge each
@@ -107,12 +109,12 @@ opened by `bluetoothd` at its virtual location, observed with `bluetoothd` as
 exclusive owner, and received HCI Reset. The analyzer counted a stack-init
 completion in every case and zero HCI-initialization-failed markers:
 
-| Profile | `BTDeviceOpen` count | HCI commands | Interrupt events | Stack-init markers |
-| --- | ---: | ---: | ---: | ---: |
-| `CAFE:4011` | 2 | 229 | 233 | 2 |
-| `0A5C:21E8` | 1 | 159 | 163 | 1 |
-| `0B05:17CB` | 1 | 184 | 188 | 1 |
-| `0A12:0001` | 1 | 137 | 141 | 1 |
+
+- **Profile** `CAFE:4011` · **`BTDeviceOpen` count** 2 · **HCI commands** 229 · **Interrupt events** 233 · **Stack-init markers** 2
+- **Profile** `0A5C:21E8` · **`BTDeviceOpen` count** 1 · **HCI commands** 159 · **Interrupt events** 163 · **Stack-init markers** 1
+- **Profile** `0B05:17CB` · **`BTDeviceOpen` count** 1 · **HCI commands** 184 · **Interrupt events** 188 · **Stack-init markers** 1
+- **Profile** `0A12:0001` · **`BTDeviceOpen` count** 1 · **HCI commands** 137 · **Interrupt events** 141 · **Stack-init markers** 1
+
 
 This means all four identities reached the virtual-open/HCI-start path
 sequentially. It does **not** mean four controllers were active together or

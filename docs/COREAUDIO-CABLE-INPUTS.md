@@ -1,5 +1,7 @@
 # Cable inputs without USB isochronous transfers
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 The Virtual Cables preview uses the existing virtual Bluetooth A2DP playback
 peer for Cable N Input. Decoded PCM follows the cable routing graph into a
 per-destination process. A Core Audio process tap of that process is exposed

@@ -12,7 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration/src/sbcdecode"
 )
 
 type Accessory struct {
@@ -123,7 +126,12 @@ type BTConnection struct {
 	scoInputCapture        *scoWAVCapture
 	scoInputDecoder        cvsdDecoder
 	VoiceSetting           uint16
+	hfpCodec               atomic.Uint32 // Last HFP codec acknowledged by the AG.
 	scoFormat              scoAudioFormat
+	scoSetupPending        bool
+	msbcEncoder            *sbcdecode.Encoder
+	msbcDecoder            sbcdecode.Decoder
+	msbcInputDecoder       sbcdecode.Decoder
 	cvsdEncoder            cvsdEncoder
 	cvsdDecoder            cvsdDecoder
 	audioBridge            SCOAudioBridge
@@ -418,6 +426,20 @@ func (h *HCIController) Reset() {
 }
 
 func (h *HCIController) SetSCOAlt(alt byte) { h.mu.Lock(); h.scoAlt = alt; h.mu.Unlock() }
+
+// HasActiveSCO reports whether a synchronous audio link is currently alive.
+// It is used by the experimental bulk transport to keep the selected USB
+// alternate alive while macOS finishes creating its endpoint pipes.
+func (h *HCIController) HasActiveSCO() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.connections {
+		if c.SCOHandle != 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // SetISODataHandler connects structurally valid HCI ISO packets to an LE ISO
 // data plane. The current accessory emulator does not configure CIS/BIS links;
@@ -1081,6 +1103,26 @@ func (h *HCIController) HandleCommand(packet []byte) {
 			// Apple-only UHE query on a generic/Broadcom test profile.
 			h.commandComplete(op, 0x01)
 		}
+	case 0xFCE2: // Broadcom controller scheduling/ACL priority (Apple audio path)
+		// Apple sends this vendor command immediately after opening an HFP SCO
+		// link.  Public Broadcom traces show it is an acknowledged command with a
+		// fixed, ten-byte return-parameter block (status plus nine bytes), rather
+		// than an Unknown HCI Command.  The first four-byte form selects the
+		// controller's audio scheduling mode; the remaining fields are opaque to
+		// the host transport.  Accept the command and preserve the exact response
+		// shape so bluetoothd can continue to the SCO transport setup.
+		h.verbosef("FCE2 Apple/Broadcom audio scheduling command params=% X", p)
+		h.commandComplete(op, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+	case 0xFC57: // Broadcom Set ACL Priority (used for active audio links)
+		// macOS issues this after the SCO link is created.  The command carries
+		// the ACL handle followed by a priority byte.  Linux's Broadcom driver
+		// and Apple PacketLogger traces both show a plain successful completion.
+		if len(p) != 3 {
+			h.commandComplete(op, 0x12)
+		} else {
+			h.verbosef("FC57 ACL priority handle=0x%02X%02X priority=0x%02X", p[1], p[0], p[2])
+			h.commandComplete(op, 0x00)
+		}
 	case 0xFCE9: // Broadcom LE Meta vendor command
 		// The exact internal product-name path enters Apple's Broadcom LE-meta
 		// setup even when this test controller is using the Intel reference HCI
@@ -1398,6 +1440,7 @@ func (h *HCIController) HandleCommand(packet []byte) {
 	case 0x0C26: // Write Voice Setting
 		if len(p) >= 2 {
 			h.voiceSetting = binary.LittleEndian.Uint16(p[:2])
+			h.verbosef("HCI Write Voice Setting value=0x%04x", h.voiceSetting)
 		}
 		h.commandComplete(op, 0)
 	case 0x0C29: // Read Number of Broadcast Retransmissions
@@ -2034,22 +2077,18 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		handle := handleFrom(p)
 		voiceSetting := binary.LittleEndian.Uint16(p[12:14])
 		packetType := binary.LittleEndian.Uint16(p[15:17])
-		if voiceSetting != 0x0060 || packetType&0x0008 == 0 {
-			h.commandStatus(op, 0x11) // Supports Voice Setting 0x0060 and EV3 only.
+		h.verbosef("HCI Setup Synchronous Connection voice=0x%04x packetType=0x%04x txBandwidth=%d rxBandwidth=%d maxLatency=%d retransmission=%d",
+			voiceSetting, packetType, binary.LittleEndian.Uint32(p[2:6]),
+			binary.LittleEndian.Uint32(p[6:10]), binary.LittleEndian.Uint16(p[10:12]), p[14])
+		if (voiceSetting != 0x0060 && voiceSetting != 0x0063) || packetType&0x0008 == 0 {
+			h.commandStatus(op, 0x11)
 			break
 		}
-		if !h.hasACLConnection(handle) {
-			h.commandStatus(op, 0x02) // Unknown Connection Identifier.
-			break
+		format := scoAudioPCM16
+		if voiceSetting == 0x0063 {
+			format = scoAudioMSBC
 		}
-		h.mu.Lock()
-		if c := h.connections[handle]; c != nil {
-			c.VoiceSetting = voiceSetting
-			c.scoFormat = scoAudioPCM16
-		}
-		h.mu.Unlock()
-		h.commandStatus(op, 0)
-		go h.syncConnectionComplete(handle)
+		h.setupSCO(op, handle, format)
 	case 0x043D: // Enhanced Setup Synchronous Connection
 		// The enhanced form has 59 parameter octets. This implementation accepts
 		// CVSD both over the air and as 8-bit CVSD-coded HCI transport data.
@@ -2059,26 +2098,24 @@ func (h *HCIController) HandleCommand(packet []byte) {
 		}
 		handle := handleFrom(p)
 		packetType := binary.LittleEndian.Uint16(p[56:58])
-		if p[10] != 0x02 || p[15] != 0x02 || p[32] != 0x02 || p[37] != 0x02 ||
-			binary.LittleEndian.Uint16(p[42:44]) != 8 || binary.LittleEndian.Uint16(p[44:46]) != 8 || packetType&0x0008 == 0 {
+		h.verbosef("HCI Enhanced Setup Synchronous Connection txAirCoding=0x%02x rxAirCoding=0x%02x txCoding=0x%02x rxCoding=0x%02x txPath=0x%02x rxPath=0x%02x packetType=0x%04x",
+			p[10], p[15], p[32], p[37], p[50], p[51], packetType)
+		if packetType&0x0008 == 0 || p[50] != 0 || p[51] != 0 {
 			h.commandStatus(op, 0x11)
 			break
 		}
-		if p[50] != 0 || p[51] != 0 || p[52] != 0 || p[53] != 0 {
-			h.commandStatus(op, 0x11) // HCI is the only supported audio data path.
-			break
+		switch {
+		case p[10] == 2 && p[15] == 2 && p[32] == 2 && p[37] == 2 &&
+			binary.LittleEndian.Uint16(p[42:44]) == 8 && binary.LittleEndian.Uint16(p[44:46]) == 8 &&
+			p[52] == 0 && p[53] == 0:
+			h.setupSCO(op, handle, scoAudioCVSD8)
+		case (p[10] == 3 || p[10] == 5) && p[15] == p[10] &&
+			(p[32] == 3 || p[32] == 5) && p[37] == p[32] &&
+			(p[52] == 0 || p[52] == 60) && (p[53] == 0 || p[53] == 60):
+			h.setupSCO(op, handle, scoAudioMSBC)
+		default:
+			h.commandStatus(op, 0x11)
 		}
-		if !h.hasACLConnection(handle) {
-			h.commandStatus(op, 0x02)
-			break
-		}
-		h.mu.Lock()
-		if c := h.connections[handle]; c != nil {
-			c.scoFormat = scoAudioCVSD8
-		}
-		h.mu.Unlock()
-		h.commandStatus(op, 0)
-		go h.syncConnectionComplete(handle)
 	case 0x0429, 0x043E: // Accept/Enhanced Accept Synchronous Connection
 		h.commandStatus(op, 0x01) // No incoming SCO/eSCO request state is implemented.
 	case 0x0809: // Role Discovery
@@ -2563,6 +2600,22 @@ func (h *HCIController) completeConnection(addr []byte, sequence uint64) {
 func (h *HCIController) completeDisconnect(handle uint16, reason byte) {
 	time.Sleep(25 * time.Millisecond)
 	h.mu.Lock()
+	for _, connection := range h.connections {
+		if handle == 0 || connection.SCOHandle != handle {
+			continue
+		}
+		connection.SCOHandle = 0
+		bridge := connection.audioBridge
+		connection.audioBridge = nil
+		h.closeSCOWAVLocked(connection)
+		h.closeSCOInputWAVLocked(connection)
+		h.mu.Unlock()
+		if bridge != nil {
+			_ = bridge.Close()
+		}
+		h.emitControllerEvent(0x05, 0, byte(handle), byte(handle>>8), reason)
+		return
+	}
 	var bridge SCOAudioBridge
 	var peer *L2CAPPeer
 	if c := h.connections[handle]; c != nil {
@@ -2696,14 +2749,46 @@ func (h *HCIController) encryptionChanged(handle uint16) {
 	h.mu.Unlock()
 	h.emitControllerEvent(0x08, 0, byte(handle), byte(handle>>8), 1)
 }
+func (h *HCIController) setupSCO(op, aclHandle uint16, format scoAudioFormat) {
+	h.mu.Lock()
+	c := h.connections[aclHandle]
+	var status byte
+	switch {
+	case c == nil:
+		status = 0x02
+	case c.scoSetupPending || c.SCOHandle != 0:
+		status = 0x0c
+	case format == scoAudioMSBC && (!sbcdecode.MSBCAvailable || c.hfpCodec.Load() != 2):
+		status = 0x11
+	default:
+		c.scoSetupPending = true
+		c.scoFormat = format
+		c.VoiceSetting = 0x0060
+		if format == scoAudioMSBC {
+			c.VoiceSetting = 0x0063
+			c.msbcEncoder = sbcdecode.NewEncoder()
+			c.msbcDecoder = sbcdecode.Decoder{}
+			c.msbcInputDecoder = sbcdecode.Decoder{}
+		}
+	}
+	h.mu.Unlock()
+	h.commandStatus(op, status)
+	if status == 0 {
+		go h.syncConnectionComplete(aclHandle)
+	}
+}
+
 func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 	time.Sleep(30 * time.Millisecond)
 	h.mu.Lock()
 	c := h.connections[aclHandle]
 	sco := uint16(0x0040)
+	format := scoAudioPCM16
 	if c != nil {
 		sco += uint16(c.Accessory.Index)
 		c.SCOHandle = sco
+		c.scoSetupPending = false
+		format = c.scoFormat
 	}
 	h.mu.Unlock()
 	if c == nil {
@@ -2712,13 +2797,18 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 	if c.Accessory.CableIndex > 0 {
 		log.Printf("Cable SCO[%s] established acl=0x%04X sco=0x%04X", c.Accessory.Name, aclHandle, sco)
 	}
-	p := []byte{0, byte(sco), byte(sco >> 8)}
-	p = append(p, c.Accessory.AddressLE[:]...)
-	// Synchronous Connection Complete describes the over-air eSCO/EV3 link:
-	// six 625-us slots, a two-slot retransmission window, and 30-byte CVSD
-	// codec frames. HCI data for Voice Setting 0x0060 is 16-bit PCM, 60 bytes
-	// for the same 3.75-ms interval.
-	p = append(p, 0x02, 6, 2, 30, 0, 30, 0, 0x02)
+	p := make([]byte, 17)
+	p[0], p[1], p[2] = 0, byte(sco), byte(sco>>8)
+	copy(p[3:9], c.Accessory.AddressLE[:])
+	// Synchronous Connection Complete reports HCI transport packet lengths.
+	// Voice Setting 0x0060 is 16-bit PCM at 8 kHz, so each 3.75-ms HCI
+	// synchronous payload contains 30 samples * 2 bytes = 60 bytes. The
+	// over-air CVSD frame is 30 bytes, but that is not the event field value.
+	p[9], p[10], p[11], p[12], p[13], p[14], p[15], p[16] = 0x02, 6, 2, 60, 0, 60, 0, 0x02
+	if format == scoAudioMSBC {
+		// eSCO T2 timing with transparent air mode for mSBC.
+		p[10], p[11], p[16] = 12, 6, 0x03
+	}
 	h.emitControllerEvent(0x2C, p...)
 	h.mu.Lock()
 	streamTestTone := h.scoTestTone
@@ -2733,7 +2823,7 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 	}
 	h.mu.Unlock()
 	if streamTestTone {
-		go h.streamSCOTestTone(aclHandle, sco)
+		go h.streamSCOTestTone(aclHandle, sco, format)
 		return
 	}
 	bridge := cableBridge
@@ -2743,6 +2833,9 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 		var err error
 		bridge, err = factory()
 		if err == nil {
+			if process, ok := bridge.(*processSCOAudioBridge); ok {
+				process.wideband = format == scoAudioMSBC
+			}
 			err = bridge.Start()
 		}
 		if err != nil {
@@ -2762,7 +2855,7 @@ func (h *HCIController) syncConnectionComplete(aclHandle uint16) {
 		return
 	}
 	h.mu.Unlock()
-	go h.streamSCOAudio(aclHandle, sco, bridge)
+	go h.streamSCOAudio(aclHandle, sco, bridge, format)
 }
 
 func (h *HCIController) hasACLConnection(handle uint16) bool {
@@ -2773,8 +2866,8 @@ func (h *HCIController) hasACLConnection(handle uint16) bool {
 
 // streamSCOTestTone emits one HCI synchronous packet per negotiated link
 // interval, using the HCI data format negotiated for this connection.
-func (h *HCIController) streamSCOTestTone(aclHandle, scoHandle uint16) {
-	ticker := time.NewTicker(3750 * time.Microsecond)
+func (h *HCIController) streamSCOTestTone(aclHandle, scoHandle uint16, format scoAudioFormat) {
+	ticker := time.NewTicker(time.Second * time.Duration(format.frameSamples()) / time.Duration(format.pcmRate()))
 	defer ticker.Stop()
 	for range ticker.C {
 		h.mu.Lock()
@@ -2793,8 +2886,8 @@ func (h *HCIController) streamSCOTestTone(aclHandle, scoHandle uint16) {
 	}
 }
 
-func (h *HCIController) streamSCOAudio(aclHandle, scoHandle uint16, bridge SCOAudioBridge) {
-	ticker := time.NewTicker(3750 * time.Microsecond)
+func (h *HCIController) streamSCOAudio(aclHandle, scoHandle uint16, bridge SCOAudioBridge, format scoAudioFormat) {
+	ticker := time.NewTicker(time.Second * time.Duration(format.frameSamples()) / time.Duration(format.pcmRate()))
 	defer ticker.Stop()
 	for range ticker.C {
 		h.mu.Lock()
@@ -2812,31 +2905,42 @@ func (h *HCIController) streamSCOAudio(aclHandle, scoHandle uint16, bridge SCOAu
 			}
 			continue
 		}
-		pcm := make([]int16, 30) // Missing input or an unavailable mic yields silence.
+		pcm := make([]int16, format.frameSamples())
 		if bridge != nil {
-			if frame := bridge.ReadPCMFrame(); len(frame) == scoPCMFrameBytes {
+			if frame := bridge.ReadPCMFrame(); len(frame) == 2*len(pcm) {
 				for i := range pcm {
 					pcm[i] = int16(binary.LittleEndian.Uint16(frame[i*2 : i*2+2]))
+				}
+			} else if format == scoAudioMSBC && c.Accessory.CableIndex > 0 {
+				// Cable routing stores 8 kHz PCM. Read two 30-sample frames
+				// and double each sample for one 16 kHz mSBC frame.
+				second := bridge.ReadPCMFrame()
+				for half, data := range [][]byte{frame, second} {
+					for i := 0; i+1 < len(data) && i < scoPCMFrameBytes; i += 2 {
+						sample := int16(binary.LittleEndian.Uint16(data[i:]))
+						pcm[half*60+i], pcm[half*60+i+1] = sample, sample
+					}
 				}
 			}
 		}
 		packet := h.makeSCOAudioPacketLocked(scoHandle, c, pcm)
 		emit := h.emitSCO
 		h.mu.Unlock()
-		if emit != nil {
+		if emit != nil && packet != nil {
 			emit(packet)
 		}
 	}
 }
 
-// makeSCOTestTonePacketLocked returns an HCI SCO packet (3-byte header plus
-// 30 mono 16-bit PCM samples) for 3.75 ms of 440 Hz audio at 8 kHz. HCI
-// transports PCM for the default Voice Setting 0x0060; CVSD is over the air.
+// makeSCOTestTonePacketLocked uses the established link's sample rate and frame size.
 func (h *HCIController) makeSCOTestTonePacketLocked(handle uint16, connection *BTConnection) []byte {
-	const samplesPerPacket = 30
-	pcm := make([]int16, samplesPerPacket)
-	for i := 0; i < samplesPerPacket; i++ {
-		phase := 2 * math.Pi * 440 * float64(h.toneSample) / 8000
+	format := scoAudioPCM16
+	if connection != nil {
+		format = connection.scoFormat
+	}
+	pcm := make([]int16, format.frameSamples())
+	for i := range pcm {
+		phase := 2 * math.Pi * 440 * float64(h.toneSample) / float64(format.pcmRate())
 		pcm[i] = int16(12000 * math.Sin(phase))
 		h.toneSample++
 	}
@@ -2847,6 +2951,18 @@ func (h *HCIController) makeSCOAudioPacketLocked(handle uint16, connection *BTCo
 	format := scoAudioPCM16
 	if connection != nil {
 		format = connection.scoFormat
+	}
+	if format == scoAudioMSBC {
+		if connection.msbcEncoder == nil {
+			return nil
+		}
+		payload, err := connection.msbcEncoder.EncodeH2MSBC(pcm)
+		if err != nil {
+			h.verbosef("SCO mSBC encode failed: %v", err)
+			return nil
+		}
+		packet := []byte{byte(handle), byte(handle>>8) & 0x0f, byte(len(payload))}
+		return append(packet, payload...)
 	}
 	count := len(pcm)
 	if count > 30 {
@@ -3003,7 +3119,14 @@ func (h *HCIController) HandleSCO(packet []byte) {
 			}
 			var pcm []int16
 			var err error
-			if c.scoFormat == scoAudioCVSD8 {
+			if c.scoFormat == scoAudioMSBC {
+				frame, decodeErr := c.msbcDecoder.DecodeH2MSBC(packet[3:])
+				if decodeErr != nil {
+					h.verbosef("SCO mSBC decode failed: %v", decodeErr)
+					break
+				}
+				pcm = frame.PCM
+			} else if c.scoFormat == scoAudioCVSD8 {
 				pcm = c.cvsdDecoder.decode(packet[3:])
 			} else {
 				pcm, err = decodeSCOPCM(packet[3:], c.VoiceSetting)
@@ -3020,7 +3143,7 @@ func (h *HCIController) HandleSCO(packet []byte) {
 					if c.Accessory.CableIndex > 0 {
 						name = "Sent-SCO-PCM.wav"
 					}
-					capture, captureErr := newSCOWAVCaptureNamedForAccessory(h.output, c.Accessory, name)
+					capture, captureErr := newSCOWAVCaptureAtRateForAccessory(h.output, c.Accessory, name, c.scoFormat.pcmRate())
 					if captureErr != nil {
 						h.verbosef("SCO WAV capture could not start: %v", captureErr)
 					} else {
@@ -3095,7 +3218,8 @@ func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte,
 			}
 		}
 	}
-	if !validHCIPacket(0x03, packet) && h.scoInputTestTone && capacity >= 3 {
+	wideband := connection != nil && connection.scoFormat == scoAudioMSBC
+	if !validHCIPacket(0x03, packet) && h.scoInputTestTone && capacity >= 3 && !wideband {
 		const samplesPerPacket = 30
 		pcm := make([]int16, samplesPerPacket)
 		for i := range pcm {
@@ -3114,14 +3238,20 @@ func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte,
 	if validHCIPacket(0x03, packet) && connection != nil && connection.Accessory.CableIndex > 0 && h.output != "" {
 		var pcm []int16
 		var decodeErr error
-		if connection.scoFormat == scoAudioCVSD8 {
+		if connection.scoFormat == scoAudioMSBC {
+			frame, err := connection.msbcInputDecoder.DecodeH2MSBC(packet[3:])
+			decodeErr = err
+			if err == nil {
+				pcm = frame.PCM
+			}
+		} else if connection.scoFormat == scoAudioCVSD8 {
 			pcm = connection.scoInputDecoder.decode(packet[3:])
 		} else {
 			pcm, decodeErr = decodeSCOPCM(packet[3:], connection.VoiceSetting)
 		}
 		if decodeErr == nil && len(pcm) > 0 {
 			if connection.scoInputCapture == nil {
-				capture, err := newSCOWAVCaptureNamedForAccessory(h.output, connection.Accessory, "Received-SCO-PCM.wav")
+				capture, err := newSCOWAVCaptureAtRateForAccessory(h.output, connection.Accessory, "Received-SCO-PCM.wav", connection.scoFormat.pcmRate())
 				if err == nil {
 					connection.scoInputCapture = capture
 				} else {
@@ -3137,7 +3267,7 @@ func (h *HCIController) MakeSCOInput(req *submitRequest, packet []byte) ([]byte,
 		}
 	}
 	h.mu.Unlock()
-	if len(packet) == 0 && capacity >= 3 {
+	if len(packet) == 0 && capacity >= 3 && !wideband {
 		dataLength := capacity - 3
 		if dataLength > 255 {
 			dataLength = 255

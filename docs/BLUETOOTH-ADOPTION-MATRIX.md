@@ -1,5 +1,7 @@
 # macOS Bluetooth controller adoption and audio tests
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 ## Update 2026-12-07: HCI Reset gate
 
 The saved capture-first trace reaches device descriptor enumeration and
@@ -84,32 +86,32 @@ required boot configuration change.
 
 ## What we have tried
 
-| Test | Result | What it establishes |
-|---|---|---|
-| Direct virtual USB Audio Class path | Audio device enumerated. The recorded failing runs stopped at stream startup without a working isochronous pipe, and no PCM was transferred. | Enumeration and streaming are separate milestones. |
-| Virtual Bluetooth with development VID/PID | macOS read device, configuration and string descriptors. A separate public USB probe successfully set configuration 1. | The virtual bus and EP0 work. |
-| App-owned native Bluetooth HCI probe | HCI Reset over EP0, Command Complete over interrupt IN, and ACL over bulk OUT succeeded in the saved run. | The native virtual USB host can carry conventional, non-isochronous HCI traffic when the app owns the USB interface. |
-| Historical CSR/Broadcom ID variants | Earlier CSR/ASUS experiments delivered no HCI traffic. The old Broadcom `0A5C:21E8` artifact used class `FF/01/01`; the corrected `E0/01/01` Broadcom case has now completed twice with explicit configuration and daemon restart. | The corrected synthetic Broadcom profile did not change selection: both runs configured successfully, restarted `bluetoothd`, and produced no HCI Reset or non-control endpoint submissions. This is negative evidence for this emulated profile, not proof of a universal VID/PID filter. |
-| Controller selection preference | The historical NVRAM setting emitted a sync error and was absent after reboot. | There was no confirmed active switch setting to test. No inference about its behavior on a current stock Mac follows. |
-| Apple descriptor proposal | Reviewed against HCI-USB. The four-interface Apple identity proposal has no verified source or hardware dump in the project and was not tested. | It adds no evidence for controller adoption. |
-| Native SCO pipes | Tried alternate settings 1–5 with both Full-Speed and High-Speed. Some native pipe handles lacked endpoint descriptors. The aligned enqueue probe returned `kIOReturnNotAligned`. No matching SCO endpoint-create or USB/IP traffic was observed in those runs. | The first observed failure precedes USB/IP data handling. This does not identify a specific entitlement check. |
-| Application SCO, Bulk Serialization | Fresh actual TCP loopback passed. 80 packets in each direction, decoded to 2,400 PCM samples at 440 Hz, with two checked WAV captures. In-memory SBC/SCO and USB/IP isochronous frame mapping checks also passed. | The emulator and USB/IP bulk framing can carry duplex voice PCM when the test client selects the mode. |
-| Application A2DP, standard ACL and Bulk Serialization | Fresh regression passes in both modes. A synthetic AVDTP/SBC frame sent over USB/IP becomes nonzero 44.1 kHz stereo PCM in a WAV file. The fixture injects the ACL link and does not pair through macOS. | Standard USB HCI ACL bulk is sufficient for the emulator playback path. No USB isochronous endpoint or optional Bulk Serialization is required for this A2DP check. |
-| Capture-first daemon restart | The signed matrix client ran with its temporary keychain; focused cases restarted `bluetoothd` while Intel was exclusively captured and the virtual device was present/configured. | CAFE and corrected Broadcom `0A5C:21E8` both reached configuration 1, but the restarted daemon fell back to its internal-controller path and sent no HCI command to the virtual device. |
+
+- **Test** Direct virtual USB Audio Class path · **Result** Audio device enumerated. The recorded failing runs stopped at stream startup without a working isochronous pipe, and no PCM was transferred. · **What it establishes** Enumeration and streaming are separate milestones.
+- **Test** Virtual Bluetooth with development VID/PID · **Result** macOS read device, configuration and string descriptors. A separate public USB probe successfully set configuration 1. · **What it establishes** The virtual bus and EP0 work.
+- **Test** App-owned native Bluetooth HCI probe · **Result** HCI Reset over EP0, Command Complete over interrupt IN, and ACL over bulk OUT succeeded in the saved run. · **What it establishes** The native virtual USB host can carry conventional, non-isochronous HCI traffic when the app owns the USB interface.
+- **Test** Historical CSR/Broadcom ID variants · **Result** Earlier CSR/ASUS experiments delivered no HCI traffic. The old Broadcom `0A5C:21E8` artifact used class `FF/01/01`; the corrected `E0/01/01` Broadcom case has now completed twice with explicit configuration and daemon restart. · **What it establishes** The corrected synthetic Broadcom profile did not change selection: both runs configured successfully, restarted `bluetoothd`, and produced no HCI Reset or non-control endpoint submissions. This is negative evidence for this emulated profile, not proof of a universal VID/PID filter.
+- **Test** Controller selection preference · **Result** The historical NVRAM setting emitted a sync error and was absent after reboot. · **What it establishes** There was no confirmed active switch setting to test. No inference about its behavior on a current stock Mac follows.
+- **Test** Apple descriptor proposal · **Result** Reviewed against HCI-USB. The four-interface Apple identity proposal has no verified source or hardware dump in the project and was not tested. · **What it establishes** It adds no evidence for controller adoption.
+- **Test** Native SCO pipes · **Result** Tried alternate settings 1–5 with both Full-Speed and High-Speed. Some native pipe handles lacked endpoint descriptors. The aligned enqueue probe returned `kIOReturnNotAligned`. No matching SCO endpoint-create or USB/IP traffic was observed in those runs. · **What it establishes** The first observed failure precedes USB/IP data handling. This does not identify a specific entitlement check.
+- **Test** Application SCO, Bulk Serialization · **Result** Fresh actual TCP loopback passed. 80 packets in each direction, decoded to 2,400 PCM samples at 440 Hz, with two checked WAV captures. In-memory SBC/SCO and USB/IP isochronous frame mapping checks also passed. · **What it establishes** The emulator and USB/IP bulk framing can carry duplex voice PCM when the test client selects the mode.
+- **Test** Application A2DP, standard ACL and Bulk Serialization · **Result** Fresh regression passes in both modes. A synthetic AVDTP/SBC frame sent over USB/IP becomes nonzero 44.1 kHz stereo PCM in a WAV file. The fixture injects the ACL link and does not pair through macOS. · **What it establishes** Standard USB HCI ACL bulk is sufficient for the emulator playback path. No USB isochronous endpoint or optional Bulk Serialization is required for this A2DP check.
+- **Test** Capture-first daemon restart · **Result** The signed matrix client ran with its temporary keychain; focused cases restarted `bluetoothd` while Intel was exclusively captured and the virtual device was present/configured. · **What it establishes** CAFE and corrected Broadcom `0A5C:21E8` both reached configuration 1, but the restarted daemon fell back to its internal-controller path and sent no HCI command to the virtual device.
+
 
 ## USB identity audit from the conversation history
 
 These IDs represent different things and must not be conflated:
 
-| USB ID | Meaning in this work | Evidence / result |
-|---|---|---|
-| `8087:0032` | The physical Intel Bluetooth controller in this iMac; capture target at `0x14c00000`. | It is visible in the saved IORegistry/System Profiler snapshots and `bluetoothd` owns it when not captured. |
-| `CAFE:4011` / `CAFE:4012` | Our development-only virtual radios. | They enumerate through `AppleUSBUserHCI`; configuration succeeds in some profiles. No OS-originated HCI start has been observed. |
-| `0A12:0001` | A temporary CSR-style ID experiment, not a physical device attached to this Mac. | `SET_CONFIGURATION(1)` succeeded; IORegistry recorded a `bluetoothd` client, but there was no HCI Reset or interrupt/bulk HCI traffic and the system-controller identity did not change. |
-| `0B05:17CB` | Temporary ASUS/Broadcom-family ID experiment, not a physical device attached to this Mac. | Same descriptors/configuration as the preceding test; no HCI Reset/control request or interrupt/bulk traffic. |
-| `0A5C:21E8` | Temporary Broadcom BCM20702-family test identity, not physical hardware. | The old `FF/01/01` run was invalid for this comparison. The corrected `E0/01/01` capture-first explicit-configuration + daemon-restart case ran twice (22:34:05 and 22:34:59): both enumerated at 12 Mbps, configured successfully, and had no HCI Reset/class-control/interrupt/bulk/iso submissions. `bluetoothd` scanned this VID/PID, selected the internal-controller path, reported no external dongle, and retried the captured Intel controller. |
-| `05AC:828D` | A suggested Apple identity/product hypothesis. | Never built or tested. Do not impersonate Apple hardware; it is not an acceptable release identity and the proposed descriptor set was not a verified hardware dump. |
-| `054C:0BA0` | The user's PS4/DUALSHOCK 4 USB Wireless Adapter, if this is the connected stick. | The Linux kernel registers this ID as a PlayStation HID device, not as a generic Bluetooth HCI USB transport. It is not a suitable positive control for macOS taking over a USB-HCI dongle. Verify its live ID/class locally before relying on it. [Linux HID ID table](https://github.com/torvalds/linux/blob/master/drivers/input/joydev.c) · [PlayStation HID driver](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c) |
+
+- **USB ID** `8087:0032` · **Meaning in this work** The physical Intel Bluetooth controller in this iMac; capture target at `0x14c00000`. · **Evidence / result** It is visible in the saved IORegistry/System Profiler snapshots and `bluetoothd` owns it when not captured.
+- **USB ID** `CAFE:4011` / `CAFE:4012` · **Meaning in this work** Our development-only virtual radios. · **Evidence / result** They enumerate through `AppleUSBUserHCI`; configuration succeeds in some profiles. No OS-originated HCI start has been observed.
+- **USB ID** `0A12:0001` · **Meaning in this work** A temporary CSR-style ID experiment, not a physical device attached to this Mac. · **Evidence / result** `SET_CONFIGURATION(1)` succeeded; IORegistry recorded a `bluetoothd` client, but there was no HCI Reset or interrupt/bulk HCI traffic and the system-controller identity did not change.
+- **USB ID** `0B05:17CB` · **Meaning in this work** Temporary ASUS/Broadcom-family ID experiment, not a physical device attached to this Mac. · **Evidence / result** Same descriptors/configuration as the preceding test; no HCI Reset/control request or interrupt/bulk traffic.
+- **USB ID** `0A5C:21E8` · **Meaning in this work** Temporary Broadcom BCM20702-family test identity, not physical hardware. · **Evidence / result** The old `FF/01/01` run was invalid for this comparison. The corrected `E0/01/01` capture-first explicit-configuration + daemon-restart case ran twice (22:34:05 and 22:34:59): both enumerated at 12 Mbps, configured successfully, and had no HCI Reset/class-control/interrupt/bulk/iso submissions. `bluetoothd` scanned this VID/PID, selected the internal-controller path, reported no external dongle, and retried the captured Intel controller.
+- **USB ID** `05AC:828D` · **Meaning in this work** A suggested Apple identity/product hypothesis. · **Evidence / result** Never built or tested. Do not impersonate Apple hardware; it is not an acceptable release identity and the proposed descriptor set was not a verified hardware dump.
+- **USB ID** `054C:0BA0` · **Meaning in this work** The user's PS4/DUALSHOCK 4 USB Wireless Adapter, if this is the connected stick. · **Evidence / result** The Linux kernel registers this ID as a PlayStation HID device, not as a generic Bluetooth HCI USB transport. It is not a suitable positive control for macOS taking over a USB-HCI dongle. Verify its live ID/class locally before relying on it. [Linux HID ID table](https://github.com/torvalds/linux/blob/master/drivers/input/joydev.c) · [PlayStation HID driver](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c)
+
 
 The suggested CSR/Broadcom IDs were virtual-emulator experiments, not real
 adapters whose firmware and descriptors had been imported. The old Broadcom
@@ -130,14 +132,14 @@ wait-only repetitions add little evidence, and an invalid sandbox client would
 make those rows uninterpretable. The reduced plan changes one factor at a time
 and stops if the host reports an AppleUSBUserHCI fault or panic:
 
-| Stage | Fixed baseline | Factor(s) | Cases | What it answers |
-|---|---|---|---:|---|
-| A. Host/USB baseline | Internal Intel active, no capture | Snapshot actual connected Bluetooth-class IDs, configuration, interface owners, current system controller, and entitlement/signature preflight. | 1 | Is the environment and app eligible to run the experiment? |
-| B. Attach/configuration | Composite, Full-Speed, developer build | Automatic configuration vs. one-shot `SET_CONFIGURATION`; do not run the one-shot configurator during the HCI observation window. | 2 | Is the device configured by macOS, and does manual configuration alter matching? |
-| C. Handoff order | Composite, Full-Speed, same ID and config | Virtual device configured first, then capture Intel; control run without capture. | 2 | Does removing the active controller make `bluetoothd` start the virtual one? |
-| D. Identity screen | Same composite descriptor, Full-Speed, virtual-first capture, automatic config | `CAFE:4011`, `0A12:0001`, `0B05:17CB`; add `0A5C:21E8` only as a clearly labelled temporary clone. | 3–4 | Does identity alone change `bluetoothd` matching? Earlier CSR/ASUS tests are already negative observations; repeat only if instrumentation differs. |
-| E. Descriptor screen | A stable identity and exact same sequence | Composite vs standard class tuple; Full vs High Speed; zero-bandwidth SCO descriptors; HCI-only vs optional Bulk Serialization alternate. | 6–8 | Which USB descriptor factor changes configuration, interface registration, or HCI start? |
-| F. Firmware/HCI, only after first OS HCI request | No synthetic app-generated HCI during the observation | Record command/event order, response status/length, endpoint and bulk selection; then test only actual requested commands. | As triggered | Does initialization proceed and does the stack select legacy or serialized transport? |
+
+- **Stage** A. Host/USB baseline · **Fixed baseline** Internal Intel active, no capture · **Factor(s)** Snapshot actual connected Bluetooth-class IDs, configuration, interface owners, current system controller, and entitlement/signature preflight. · **Cases** 1 · **What it answers** Is the environment and app eligible to run the experiment?
+- **Stage** B. Attach/configuration · **Fixed baseline** Composite, Full-Speed, developer build · **Factor(s)** Automatic configuration vs. one-shot `SET_CONFIGURATION`; do not run the one-shot configurator during the HCI observation window. · **Cases** 2 · **What it answers** Is the device configured by macOS, and does manual configuration alter matching?
+- **Stage** C. Handoff order · **Fixed baseline** Composite, Full-Speed, same ID and config · **Factor(s)** Virtual device configured first, then capture Intel; control run without capture. · **Cases** 2 · **What it answers** Does removing the active controller make `bluetoothd` start the virtual one?
+- **Stage** D. Identity screen · **Fixed baseline** Same composite descriptor, Full-Speed, virtual-first capture, automatic config · **Factor(s)** `CAFE:4011`, `0A12:0001`, `0B05:17CB`; add `0A5C:21E8` only as a clearly labelled temporary clone. · **Cases** 3–4 · **What it answers** Does identity alone change `bluetoothd` matching? Earlier CSR/ASUS tests are already negative observations; repeat only if instrumentation differs.
+- **Stage** E. Descriptor screen · **Fixed baseline** A stable identity and exact same sequence · **Factor(s)** Composite vs standard class tuple; Full vs High Speed; zero-bandwidth SCO descriptors; HCI-only vs optional Bulk Serialization alternate. · **Cases** 6–8 · **What it answers** Which USB descriptor factor changes configuration, interface registration, or HCI start?
+- **Stage** F. Firmware/HCI, only after first OS HCI request · **Fixed baseline** No synthetic app-generated HCI during the observation · **Factor(s)** Record command/event order, response status/length, endpoint and bulk selection; then test only actual requested commands. · **Cases** As triggered · **What it answers** Does initialization proceed and does the stack select legacy or serialized transport?
+
 
 For every run record: monotonic timestamps; `bluetoothd` and Bluetooth-subsystem
 unified logs; AppleUSBUserHCI/IOUSBHost logs; USB/IP server and raw CI client
@@ -200,14 +202,14 @@ Saved native references: `.mac-toolchain/debug-results/run-20261205T134612Z/{hci
 
 The same archived run contains an IORegistry snapshot of both configured devices.
 
-| Property | Built-in controller | Virtual controller |
-|---|---|---|
-| Parent and link rate in this sample | Physical `AppleUSBXHCIPCI`, 12 Mb/s | `AppleUSBUserHCI`, 480 Mb/s |
-| Device Bluetooth class | `E0/01/01` | `E0/01/01` |
-| Configuration and interface 0 at alt 0 | Configuration 1, three endpoints | Configuration 1, three endpoints |
-| Interface 1 at alt 0 | Two advertised endpoints | No advertised endpoints |
-| System ownership in this snapshot | Exclusive `bluetoothd` owner at device and interface 0, plus user clients on both interfaces | No `bluetoothd` owner or user client on either interface |
-| Firmware property | `FirmwareLoaded = Yes` | Absent |
+
+- **Property** Parent and link rate in this sample · **Built-in controller** Physical `AppleUSBXHCIPCI`, 12 Mb/s · **Virtual controller** `AppleUSBUserHCI`, 480 Mb/s
+- **Property** Device Bluetooth class · **Built-in controller** `E0/01/01` · **Virtual controller** `E0/01/01`
+- **Property** Configuration and interface 0 at alt 0 · **Built-in controller** Configuration 1, three endpoints · **Virtual controller** Configuration 1, three endpoints
+- **Property** Interface 1 at alt 0 · **Built-in controller** Two advertised endpoints · **Virtual controller** No advertised endpoints
+- **Property** System ownership in this snapshot · **Built-in controller** Exclusive `bluetoothd` owner at device and interface 0, plus user clients on both interfaces · **Virtual controller** No `bluetoothd` owner or user client on either interface
+- **Property** Firmware property · **Built-in controller** `FirmwareLoaded = Yes` · **Virtual controller** Absent
+
 
 The snapshot records endpoint counts, not raw endpoint descriptors. Bluetooth
 Core HCI-USB Table 2.1 recommends two zero-bandwidth isochronous endpoints
@@ -264,18 +266,18 @@ the observation point. The virtual device remained present in IORegistry.
 This is the first fully instrumented **virtual-first** capture run. It did not
 start HCI on the virtual radio:
 
-| Observation | Result |
-|---|---|
-| USB/IP control submissions | 21, all on endpoint 0 |
-| Requests | 15 descriptor reads, one `SET_CONFIGURATION(1)`, one `CLEAR_FEATURE`, and four `SET_INTERFACE(0)` requests for interface 1 |
-| Legacy HCI class-control requests (`bmRequestType` `0x20`/`0x21`) | 0 |
-| HCI command packets received by the emulator | 0; no `HCI_Reset` |
-| Bulk submissions on endpoint `0x02` | 0 |
-| USB/IP submissions on the SCO isochronous endpoints `0x03`/`0x83` | 0 |
-| Endpoint-create events | EP0, interrupt IN `0x81`, bulk IN `0x82`, bulk OUT `0x02`; no SCO endpoints |
-| `bluetoothd` decision | It read the virtual device's `CAFE:4011` descriptors, then logged “Use internal Bluetooth USB Host Controller” and retried obtaining the active controller's vendor/product IDs |
-| Active controller identity | System Profiler changed its reported controller fields during capture, but did not report the virtual radio as active; it remained an internal Apple-vendor controller |
-| Intel ownership after capture | The first recovered snapshot at +2s had no `UsbExclusiveOwner`; a later live IORegistry read showed `bluetoothd` owning Intel again. The +2s result was premature, not evidence that reclamation failed |
+
+- **Observation** USB/IP control submissions · **Result** 21, all on endpoint 0
+- **Observation** Requests · **Result** 15 descriptor reads, one `SET_CONFIGURATION(1)`, one `CLEAR_FEATURE`, and four `SET_INTERFACE(0)` requests for interface 1
+- **Observation** Legacy HCI class-control requests (`bmRequestType` `0x20`/`0x21`) · **Result** 0
+- **Observation** HCI command packets received by the emulator · **Result** 0; no `HCI_Reset`
+- **Observation** Bulk submissions on endpoint `0x02` · **Result** 0
+- **Observation** USB/IP submissions on the SCO isochronous endpoints `0x03`/`0x83` · **Result** 0
+- **Observation** Endpoint-create events · **Result** EP0, interrupt IN `0x81`, bulk IN `0x82`, bulk OUT `0x02`; no SCO endpoints
+- **Observation** `bluetoothd` decision · **Result** It read the virtual device's `CAFE:4011` descriptors, then logged “Use internal Bluetooth USB Host Controller” and retried obtaining the active controller's vendor/product IDs
+- **Observation** Active controller identity · **Result** System Profiler changed its reported controller fields during capture, but did not report the virtual radio as active; it remained an internal Apple-vendor controller
+- **Observation** Intel ownership after capture · **Result** The first recovered snapshot at +2s had no `UsbExclusiveOwner`; a later live IORegistry read showed `bluetoothd` owning Intel again. The +2s result was premature, not evidence that reclamation failed
+
 
 The failure point is after descriptor discovery and configuration, but before
 the first HCI command reaches the emulator. In legacy USB Bluetooth transport,
@@ -397,12 +399,12 @@ composite, omit-idle-SCO, and Broadcom identity. Intel capture remained active
 at the sample point in each case. The completed run is
 `.mac-toolchain/bluetooth-adoption-matrix/sequential-20261205-235433/summary.json`.
 
-| Profile | Identity | USB configured | USB/IP submits | `FoundBluetoothInterfaces` for virtual | HCI Reset / HCI pipe submits | daemon fallback |
-|---|---|---:|---:|---:|---:|---|
-| Standard Full-Speed | `CAFE:4011` | Yes | 24 | false | none | internal controller; external not found |
-| Omit idle SCO | `CAFE:4011` | Yes | 25 | false | none | internal controller; external not found |
-| Composite Full-Speed | `CAFE:4011` | Yes | 24 | false | none | internal controller; external not found |
-| Broadcom comparison | `0A5C:21E8` | Yes | 24 | false | none | internal controller; external not found |
+
+- **Profile** Standard Full-Speed · **Identity** `CAFE:4011` · **USB configured** Yes · **USB/IP submits** 24 · **`FoundBluetoothInterfaces` for virtual** false · **HCI Reset / HCI pipe submits** none · **daemon fallback** internal controller; external not found
+- **Profile** Omit idle SCO · **Identity** `CAFE:4011` · **USB configured** Yes · **USB/IP submits** 25 · **`FoundBluetoothInterfaces` for virtual** false · **HCI Reset / HCI pipe submits** none · **daemon fallback** internal controller; external not found
+- **Profile** Composite Full-Speed · **Identity** `CAFE:4011` · **USB configured** Yes · **USB/IP submits** 24 · **`FoundBluetoothInterfaces` for virtual** false · **HCI Reset / HCI pipe submits** none · **daemon fallback** internal controller; external not found
+- **Profile** Broadcom comparison · **Identity** `0A5C:21E8` · **USB configured** Yes · **USB/IP submits** 24 · **`FoundBluetoothInterfaces` for virtual** false · **HCI Reset / HCI pipe submits** none · **daemon fallback** internal controller; external not found
+
 
 All four cases restarted `bluetoothd` successfully (PID changed), and all four
 produced zero HCI class-control requests, zero interrupt-IN submissions on
@@ -454,16 +456,16 @@ Artifacts for the four cases are in
 `.mac-toolchain/bluetooth-adoption-matrix/composite-full-developer-capture-first-explicit-5s.sazpdhp8/`, and
 `.mac-toolchain/bluetooth-adoption-matrix/broadcom-standard-full-developer-capture-first-explicit-restart-5s.20_vzz19/`.
 
-| Variant | Virtual USB enumerated | Automatic configuration | Configuration after helper | System HCI |
-|---|---|---|---|---|
-| Standard Full-Speed | Yes | No | Yes | None observed |
-| Standard High-Speed | Yes | No | Yes | None observed |
-| Full-Speed, idle SCO endpoints | Yes | No | Yes | None observed |
-| Full-Speed, composite (`EF/02/01`) | Yes | **Yes** | Already configured | **Rejected by `bluetoothd`; no HCI traffic** |
-| Full-Speed, legacy HCI only | Yes | No | Yes | None observed |
-| Sandbox, USB host entitlement | No | — | — | Host interface open rejected |
-| Sandbox, host entitlement and standard USB device access | No | — | — | Host interface open rejected |
-| Sandbox, host entitlement and project's IOKit exception | Host probe succeeded | — | — | Attach case interrupted before measurements |
+
+- **Variant** Standard Full-Speed · **Virtual USB enumerated** Yes · **Automatic configuration** No · **Configuration after helper** Yes · **System HCI** None observed
+- **Variant** Standard High-Speed · **Virtual USB enumerated** Yes · **Automatic configuration** No · **Configuration after helper** Yes · **System HCI** None observed
+- **Variant** Full-Speed, idle SCO endpoints · **Virtual USB enumerated** Yes · **Automatic configuration** No · **Configuration after helper** Yes · **System HCI** None observed
+- **Variant** Full-Speed, composite (`EF/02/01`) · **Virtual USB enumerated** Yes · **Automatic configuration** **Yes** · **Configuration after helper** Already configured · **System HCI** **Rejected by `bluetoothd`; no HCI traffic**
+- **Variant** Full-Speed, legacy HCI only · **Virtual USB enumerated** Yes · **Automatic configuration** No · **Configuration after helper** Yes · **System HCI** None observed
+- **Variant** Sandbox, USB host entitlement · **Virtual USB enumerated** No · **Automatic configuration** — · **Configuration after helper** — · **System HCI** Host interface open rejected
+- **Variant** Sandbox, host entitlement and standard USB device access · **Virtual USB enumerated** No · **Automatic configuration** — · **Configuration after helper** — · **System HCI** Host interface open rejected
+- **Variant** Sandbox, host entitlement and project's IOKit exception · **Virtual USB enumerated** Host probe succeeded · **Automatic configuration** — · **Configuration after helper** — · **System HCI** Attach case interrupted before measurements
+
 
 Bare App Sandbox and App Sandbox with standard USB access both returned
 `kIOReturnNotOpen` for the controller-open probe. The separately signed
@@ -556,16 +558,16 @@ the App Store sandbox configuration. Local raw logs are intentionally omitted.
   [USB-IF Audio 2.0, §3.16](https://www.usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Apr_2_2025.pdf#page=39),
   and [Apple TN3190](https://developer.apple.com/documentation/technotes/tn3190-usb-audio-device-design-considerations).
 
-| Order | Test | Record and decision |
-|---|---|---|
-| 1 | Verify a correctly signed sandboxed local build for the app under test. Compare the signed and embedded profile entitlements and verify attach. | A failed signature or controller-open is a prerequisite failure. A successful controller-open does not imply Bluetooth support or isochronous scheduling. |
-| 2 | On a stock Mac, use a physical Bluetooth adapter that this OS actually takes over and verify the active controller changed. Keep Bluetooth enabled. | Positive control. Record USB topology and the system's active controller. If the OS never adopts the adapter, it is not a suitable reference for virtual-transport matching. |
-| 3 | Export that same physical adapter over USB/IP and import it through the entitled client without an interface probe claiming it. | Capture attach, configuration, CI commands, all EP0 and bulk traffic, and the active controller. If the direct adapter works but import fails, the virtual bus or its setup is the differentiator while hardware identity and firmware remain constant. |
-| 4 | Attach the existing standard virtual controller. Run once with automatic configuration, then separately with a one-shot configuration helper that exits before observing system traffic. | Catch the first natural EP0 HCI command or serialized bulk command and confirm the active controller. If there is no HCI, classify the failure only when IORegistry/logs disclose a reason. Do not mix in HCI traffic generated by our probe. Compare this with the physical-adapter import. |
-| 5 | Once system HCI starts, pair the emulated A2DP sink and play a test tone. Leave HFP unselected and watch standard ACL bulk. | Success requires a selectable system output plus actual PCM in the emulator. A2DP is a playback proof. |
-| 6 | Test system microphone/HFP separately. Enable the optional Bulk Serialization alternate, but let the system choose. | Interface 0 / alternate 1 and SCO-framed bulk packets prove that the system selected the non-iso mode. Interface 1 / nonzero alternate instead points to legacy USB SCO. Require a recorded tone through system microphone capture. |
-| 7 | In parallel with the physical HCI comparison, compare the same working USB Audio Class device directly on the Mac and via USB/IP. | Record `SET_INTERFACE`, endpoint-create, first iso request and PCM. This isolates USB Audio descriptors from virtual host pipe creation. An isochronous queue failure alone does not establish how the entitlement was enforced. |
-| 8 | Repeat any successful path with the sandboxed distribution configuration and test the actual product format. | Verify system input and output, all cables running on the same clock, 32-bit/192-kHz routing, and the Pair/Split/Merge cases. A Bluetooth voice or 44.1 kHz SBC smoke result does not qualify as 192 kHz duplex. |
+
+- **Order** 1 · **Test** Verify a correctly signed sandboxed local build for the app under test. Compare the signed and embedded profile entitlements and verify attach. · **Record and decision** A failed signature or controller-open is a prerequisite failure. A successful controller-open does not imply Bluetooth support or isochronous scheduling.
+- **Order** 2 · **Test** On a stock Mac, use a physical Bluetooth adapter that this OS actually takes over and verify the active controller changed. Keep Bluetooth enabled. · **Record and decision** Positive control. Record USB topology and the system's active controller. If the OS never adopts the adapter, it is not a suitable reference for virtual-transport matching.
+- **Order** 3 · **Test** Export that same physical adapter over USB/IP and import it through the entitled client without an interface probe claiming it. · **Record and decision** Capture attach, configuration, CI commands, all EP0 and bulk traffic, and the active controller. If the direct adapter works but import fails, the virtual bus or its setup is the differentiator while hardware identity and firmware remain constant.
+- **Order** 4 · **Test** Attach the existing standard virtual controller. Run once with automatic configuration, then separately with a one-shot configuration helper that exits before observing system traffic. · **Record and decision** Catch the first natural EP0 HCI command or serialized bulk command and confirm the active controller. If there is no HCI, classify the failure only when IORegistry/logs disclose a reason. Do not mix in HCI traffic generated by our probe. Compare this with the physical-adapter import.
+- **Order** 5 · **Test** Once system HCI starts, pair the emulated A2DP sink and play a test tone. Leave HFP unselected and watch standard ACL bulk. · **Record and decision** Success requires a selectable system output plus actual PCM in the emulator. A2DP is a playback proof.
+- **Order** 6 · **Test** Test system microphone/HFP separately. Enable the optional Bulk Serialization alternate, but let the system choose. · **Record and decision** Interface 0 / alternate 1 and SCO-framed bulk packets prove that the system selected the non-iso mode. Interface 1 / nonzero alternate instead points to legacy USB SCO. Require a recorded tone through system microphone capture.
+- **Order** 7 · **Test** In parallel with the physical HCI comparison, compare the same working USB Audio Class device directly on the Mac and via USB/IP. · **Record and decision** Record `SET_INTERFACE`, endpoint-create, first iso request and PCM. This isolates USB Audio descriptors from virtual host pipe creation. An isochronous queue failure alone does not establish how the entitlement was enforced.
+- **Order** 8 · **Test** Repeat any successful path with the sandboxed distribution configuration and test the actual product format. · **Record and decision** Verify system input and output, all cables running on the same clock, 32-bit/192-kHz routing, and the Pair/Split/Merge cases. A Bluetooth voice or 44.1 kHz SBC smoke result does not qualify as 192 kHz duplex.
+
 
 Apple's [TN2295](https://developer.apple.com/library/archive/technotes/tn2295/_index.html)
 documents an OS X-era external controller preference. It does not document a
@@ -1817,18 +1819,18 @@ that remained at configuration 0 are invalid and are not counted.
 
 Status of the remaining differences:
 
-| Difference from live Intel device | Test status | Result / limit |
-| --- | --- | --- |
-| HCI class tuple and three non-isochronous endpoints | Tested | `E0/01/01`; interrupt + both bulk pipes opened successfully. |
-| 64-byte interrupt-IN packet | Tested in `intel-metadata` | Did not change daemon selection or produce HCI traffic. |
-| `bcdUSB 0x0201`, `bcdDevice 0`, zero string indices | Tested together in `intel-metadata` | Did not change the result. |
-| SCO alternates through alt 6 / 63 bytes | Present in the spec-complete E0 fixture | Interface descriptors are visible; daemon still reports false. This does not prove it attempted to open SCO pipes. |
-| IAD + four-interface Broadcom topology vs. two-interface HCI/SCO topology | Both tested | Both remained false after successful configuration and daemon restart. |
-| `InternalConnector` port-capability bit | Tested in a separate capture-first run | Did not change selection; the OS-assigned virtual location remained in the `0xFFFFFFFF...` range. |
-| Omitting the optional interface-0 Bulk Serialization alt setting | Prepared, not validly tested capture-first | The recorded attempt did not hold the physical controller in capture while the virtual device was present/configured; do not count it as a negative adoption result. |
-| Exact Intel VID/PID `8087:0032` on the virtual device | Captured after correcting the matrix to automatic configuration | `IntelBluetoothFirmware` configured the virtual device and sent `FC05 FF`, then `FC52` with an 8-byte mask. This is kernel-driver traffic, not proof that `bluetoothd` attached. The daemon's own log reports `FoundBluetoothInterfaces() = false` for both physical and virtual instances. |
-| Physical XHCI provider / physical `locationID` | Cannot be reproduced through the documented UserHCI API | The virtual device remains under `AppleUSBUserHCI` with an OS-assigned location. The public controller interface has no documented control to place a synthetic device under the physical XHCI provider or assign its physical location ID. |
-| Physical firmware state (`FirmwareLoaded=Yes`) | Not equivalent in the USB/IP emulator | Descriptor changes cannot supply the actual Intel firmware/ACPI/parent-controller state. |
+
+- **Difference from live Intel device** HCI class tuple and three non-isochronous endpoints · **Test status** Tested · **Result / limit** `E0/01/01`; interrupt + both bulk pipes opened successfully.
+- **Difference from live Intel device** 64-byte interrupt-IN packet · **Test status** Tested in `intel-metadata` · **Result / limit** Did not change daemon selection or produce HCI traffic.
+- **Difference from live Intel device** `bcdUSB 0x0201`, `bcdDevice 0`, zero string indices · **Test status** Tested together in `intel-metadata` · **Result / limit** Did not change the result.
+- **Difference from live Intel device** SCO alternates through alt 6 / 63 bytes · **Test status** Present in the spec-complete E0 fixture · **Result / limit** Interface descriptors are visible; daemon still reports false. This does not prove it attempted to open SCO pipes.
+- **Difference from live Intel device** IAD + four-interface Broadcom topology vs. two-interface HCI/SCO topology · **Test status** Both tested · **Result / limit** Both remained false after successful configuration and daemon restart.
+- **Difference from live Intel device** `InternalConnector` port-capability bit · **Test status** Tested in a separate capture-first run · **Result / limit** Did not change selection; the OS-assigned virtual location remained in the `0xFFFFFFFF...` range.
+- **Difference from live Intel device** Omitting the optional interface-0 Bulk Serialization alt setting · **Test status** Prepared, not validly tested capture-first · **Result / limit** The recorded attempt did not hold the physical controller in capture while the virtual device was present/configured; do not count it as a negative adoption result.
+- **Difference from live Intel device** Exact Intel VID/PID `8087:0032` on the virtual device · **Test status** Captured after correcting the matrix to automatic configuration · **Result / limit** `IntelBluetoothFirmware` configured the virtual device and sent `FC05 FF`, then `FC52` with an 8-byte mask. This is kernel-driver traffic, not proof that `bluetoothd` attached. The daemon's own log reports `FoundBluetoothInterfaces() = false` for both physical and virtual instances.
+- **Difference from live Intel device** Physical XHCI provider / physical `locationID` · **Test status** Cannot be reproduced through the documented UserHCI API · **Result / limit** The virtual device remains under `AppleUSBUserHCI` with an OS-assigned location. The public controller interface has no documented control to place a synthetic device under the physical XHCI provider or assign its physical location ID.
+- **Difference from live Intel device** Physical firmware state (`FirmwareLoaded=Yes`) · **Test status** Not equivalent in the USB/IP emulator · **Result / limit** Descriptor changes cannot supply the actual Intel firmware/ACPI/parent-controller state.
+
 
 The live A/B was run with the physical controller captured and the virtual
 `8087:0032` clone present. A subsequent daemon restart produced
@@ -2252,11 +2254,11 @@ jobs and logs.
 
 The key capture-first runs were:
 
-| Case | Observed selection and USB result |
-| --- | --- |
-| `broadcom-minimal-e0-internal-metadata...` with a daemon restart | `bluetoothd` read switch behavior `always`, scanned `0A5C:21E8`, logged `FoundBluetoothInterfaces() = false`, set `gUseInternalController=TRUE`, and reported the external dongle missing. There was no `BTDeviceOpen`, HCI init marker, HCI Reset, class-control request, or event/bulk endpoint traffic. |
-| `intel-reference-descriptors-generic-id-control-automatic-5s`, overridden to capture-first + restart | The virtual `CAFE:4011` reported the same `E0/01/01` interface tuple and endpoint counts as the captured Intel reference. It configured successfully. The daemon scanned `CAFE:4011`, returned false, fell back to the internal path, and emitted no HCI or endpoint transfers. |
-| `intel-8087-0032-clone-full-capture-first-automatic-restart-5s` + restart | The daemon scanned `8087:0032` for the physical and virtual nodes; all three captured scan lines were false. The virtual device configured, but the daemon did not log `BTDeviceOpen` or USB HCI initialization. USB/IP recorded two control-class requests, two interrupt-IN submits, and vendor HCI opcodes `FC05`/`FC52`; the matrix attributes these to `IntelBluetoothFirmware`, not `bluetoothd`. They are firmware-driver traffic, not evidence that the Bluetooth daemon adopted the clone or sent `HCI_Reset`. |
+
+- **Case** `broadcom-minimal-e0-internal-metadata...` with a daemon restart · **Observed selection and USB result** `bluetoothd` read switch behavior `always`, scanned `0A5C:21E8`, logged `FoundBluetoothInterfaces() = false`, set `gUseInternalController=TRUE`, and reported the external dongle missing. There was no `BTDeviceOpen`, HCI init marker, HCI Reset, class-control request, or event/bulk endpoint traffic.
+- **Case** `intel-reference-descriptors-generic-id-control-automatic-5s`, overridden to capture-first + restart · **Observed selection and USB result** The virtual `CAFE:4011` reported the same `E0/01/01` interface tuple and endpoint counts as the captured Intel reference. It configured successfully. The daemon scanned `CAFE:4011`, returned false, fell back to the internal path, and emitted no HCI or endpoint transfers.
+- **Case** `intel-8087-0032-clone-full-capture-first-automatic-restart-5s` + restart · **Observed selection and USB result** The daemon scanned `8087:0032` for the physical and virtual nodes; all three captured scan lines were false. The virtual device configured, but the daemon did not log `BTDeviceOpen` or USB HCI initialization. USB/IP recorded two control-class requests, two interrupt-IN submits, and vendor HCI opcodes `FC05`/`FC52`; the matrix attributes these to `IntelBluetoothFirmware`, not `bluetoothd`. They are firmware-driver traffic, not evidence that the Bluetooth daemon adopted the clone or sent `HCI_Reset`.
+
 
 The no-capture control batch also completed six cases (Broadcom E0/composite,
 generic ID with captured descriptors in automatic/explicit modes, metadata
@@ -2367,11 +2369,11 @@ require a recent `Found USB Device` block whose VID, PID, and device class
 match the `FoundBluetoothInterfaces` record. The saved
 `intel-8087-0032-clone-internal-connector` log now resolves as:
 
-| Candidate | LocationID | Interface result |
-| --- | --- | --- |
-| Physical Intel controller, held by `intel-bt-capture` | `0x14C00000` | `false` |
-| PS4 USB device | `0x14A00000` | `false` |
-| Virtual Intel clone under UserHCI | `0x80100000` | `false` |
+
+- **Candidate** Physical Intel controller, held by `intel-bt-capture` · **LocationID** `0x14C00000` · **Interface result** `false`
+- **Candidate** PS4 USB device · **LocationID** `0x14A00000` · **Interface result** `false`
+- **Candidate** Virtual Intel clone under UserHCI · **LocationID** `0x80100000` · **Interface result** `false`
+
 
 This confirms the virtual candidate's own predicate result while preserving
 the fact that the physical false result is capture-contended. The analyzer
@@ -2432,10 +2434,10 @@ capture-first matrix cannot provide that condition on this host.
 The saved `intel-8087-0032-clone-internal-connector` run contains two
 `Found_USB_Dongle` records after the fresh `bluetoothd` process starts:
 
-| USB identity | Location | `FoundBluetoothInterfaces()` |
-| --- | --- | --- |
-| Physical Intel controller | `0x14C00000` | `false` |
-| Exact Intel clone under UserHCI | `0x80100000` | `false` |
+
+- **USB identity** Physical Intel controller · **Location** `0x14C00000` · **`FoundBluetoothInterfaces()`** `false`
+- **USB identity** Exact Intel clone under UserHCI · **Location** `0x80100000` · **`FoundBluetoothInterfaces()`** `false`
+
 
 The two `UsbDeviceSignature` values in the IORegistry snapshot are identical,
 and both devices publish interface 0 and interface 1. This is evidence that

@@ -1,5 +1,7 @@
 # macOS USB/IP Bluetooth debugging
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 Run the signed local HCI client against the USB/IP test server with:
 
 ```sh

@@ -33,51 +33,6 @@ USB_EVENT = re.compile(
 SNAP_TIME = re.compile(r"snapshot-(\d+)-")
 LOG_TIME = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)")
 VIRTUAL_IDS = {"CAFE:4011", "0A5C:21E8", "05AC:828D", "0B05:17CB"}
-OI_STATUS_NAMES = {
-    408: "OI_STATUS_INVALID_STATE",
-    1201: "OI_HCITRANS_CANNOT_CONNECT_TO_DEVICE",
-    1203: "OI_HCITRANS_BUFFER_TOO_SMALL",
-    1204: "OI_HCITRANS_NULL_DEVICE_HANDLE",
-    1205: "OI_HCITRANS_IO_ERROR",
-    1206: "OI_HCITRANS_DEVICE_NOT_READY",
-    1207: "OI_HCITRANS_FUNCTION_NOT_SUPPORTED",
-    1209: "OI_HCITRANS_ACCESS_DENIED",
-    1210: "OI_HCITRANS_ACL_DATA_ERROR",
-    1211: "OI_HCITRANS_SCO_DATA_ERROR",
-    1212: "OI_HCITRANS_EVENT_DATA_ERROR",
-    1214: "OI_HCITRANS_INTERNAL_ERROR",
-    1215: "OI_HCITRANS_LINK_NOT_ACTIVE",
-    1216: "OI_HCITRANS_INITIALIZING",
-}
-
-
-def oi_status_label(value):
-    try:
-        value = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError):
-        return "unknown"
-    name = OI_STATUS_NAMES.get(value)
-    return f"{value}({name})" if name else f"{value}(unmapped-OI-status)"
-
-
-def hci_command_opcodes_from_usbip(lines):
-    """Return opcodes actually delivered to the emulated controller."""
-    opcodes = []
-    legacy_packet = re.compile(r"HCI COMMAND RX seq=\d+[^\n]*?packet=([0-9A-Fa-f ]+)")
-    bulk_packet = re.compile(
-        r"HCI BULK SERIALIZED RX seq=\d+ type=0x01 length=\d+ packet=([0-9A-Fa-f ]+)"
-    )
-    for line in lines:
-        match = legacy_packet.search(line) or bulk_packet.search(line)
-        if not match:
-            continue
-        try:
-            packet = bytes.fromhex(match.group(1))
-        except ValueError:
-            continue
-        if len(packet) >= 3 and packet[2] == len(packet) - 3:
-            opcodes.append(int.from_bytes(packet[:2], "little"))
-    return opcodes
 
 
 def load_candidates(path):
@@ -626,34 +581,6 @@ def main(folder):
             except ValueError:
                 continue
         event_count = hci_interrupt_event_packet_count(selected)
-        delivered_opcodes = hci_command_opcodes_from_usbip(selected)
-        event_mask_wire_count = sum(op == 0x0C01 for op in delivered_opcodes)
-        event_mask_page2_wire_count = sum(op == 0x0C63 for op in delivered_opcodes)
-        send_failures = []
-        set_event_mask_failures = []
-        for line in log_lines:
-            if "OI_HCIIfc_SendHciCommand failed" in line:
-                match = re.search(r"status\s*[=:]\s*(\d+)", line, re.I)
-                send_failures.append((match.group(1) if match else "unknown", line))
-            if "OI_HCICMD_SetEventMask returned" in line or "OI_HCICMD_SetEventMaskPage2 returned" in line:
-                match = re.search(r"returned\D+(\d+)", line, re.I)
-                set_event_mask_failures.append((match.group(1) if match else "unknown", line))
-        if send_failures:
-            rendered = ",".join(oi_status_label(status) for status, _ in send_failures)
-            print(f"HCI_INTERFACE_SEND_FAILURES count={len(send_failures)} statuses={rendered}")
-            for _, line in send_failures:
-                print(f"  {line}")
-        if set_event_mask_failures or event_mask_wire_count or event_mask_page2_wire_count:
-            if set_event_mask_failures and not event_mask_wire_count and not event_mask_page2_wire_count:
-                conclusion = "scheduler-or-transport-pre-submit; no 0x0C01/0x0C63 USB/IP command observed, so no controller reply can explain this error"
-            elif event_mask_wire_count or event_mask_page2_wire_count:
-                conclusion = "event-mask command reached USB/IP; inspect its matching Command Complete and command-credit sequence"
-            else:
-                conclusion = "daemon logged an event-mask scheduling result, but wire attribution is absent"
-            rendered = ",".join(status for status, _ in set_event_mask_failures) or "none"
-            print(f"SET_EVENT_MASK_TRACE host_scheduler_results={rendered} usbip_0c01={event_mask_wire_count} usbip_0c63={event_mask_page2_wire_count} conclusion={conclusion}")
-            for _, line in set_event_mask_failures:
-                print(f"  {line}")
         usbhost_lines = (
             usbhost_path.read_text(errors="replace").splitlines()
             if usbhost_path.exists() else []

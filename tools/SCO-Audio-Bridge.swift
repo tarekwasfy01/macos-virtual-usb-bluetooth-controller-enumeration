@@ -3,7 +3,8 @@ import AudioToolbox
 import Darwin
 import Foundation
 
-private let pcmRate = 8_000.0
+private let wideband = CommandLine.arguments.contains("--wideband")
+private let pcmRate = wideband ? 16_000.0 : 8_000.0
 private let samplesPerSCOFrame = 30
 
 private func writeStdout(_ bytes: UnsafeRawPointer, count: Int) {
@@ -68,10 +69,15 @@ private func runTone() -> Never {
     }
 }
 
-if CommandLine.arguments.contains("--test-tone") { runTone() }
 let playbackOnly = CommandLine.arguments.contains("--playback-only")
+let testTone = CommandLine.arguments.contains("--test-tone")
+if wideband && (playbackOnly || testTone) {
+    fputs("--wideband requires live HFP bridge mode.\n", stderr)
+    exit(2)
+}
+if testTone { runTone() }
 
-guard let pcm8k = AVAudioFormat(commonFormat: .pcmFormatInt16,
+guard let scoPCMFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
                                 sampleRate: pcmRate,
                                 channels: 1,
                                 interleaved: false) else {
@@ -97,7 +103,7 @@ guard AudioComponentFindNext(nil, &outputUnitDescription) != nil else {
 let engine = AVAudioEngine()
 let player = AVAudioPlayerNode()
 engine.attach(player)
-engine.connect(player, to: engine.mainMixerNode, format: pcm8k)
+engine.connect(player, to: engine.mainMixerNode, format: scoPCMFormat)
 
 if !playbackOnly {
     AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -108,10 +114,10 @@ if !playbackOnly {
 
     let inputNode = engine.inputNode
     let inputFormat = inputNode.outputFormat(forBus: 0)
-    let inputConverter = AVAudioConverter(from: inputFormat, to: pcm8k)
+    let inputConverter = AVAudioConverter(from: inputFormat, to: scoPCMFormat)
     if let inputConverter, inputFormat.sampleRate > 0 {
         inputNode.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { input, _ in
-            guard let output = convert(input, with: inputConverter, to: pcm8k),
+            guard let output = convert(input, with: inputConverter, to: scoPCMFormat),
                   let samples = output.int16ChannelData?.pointee else { return }
             writeStdout(UnsafeRawPointer(samples), count: Int(output.frameLength) * MemoryLayout<Int16>.size)
         }
@@ -124,14 +130,14 @@ do {
     engine.prepare()
     try engine.start()
     player.play()
-    fputs("Core Audio engine started; awaiting PCM playback.\n", stderr)
+    fputs("Core Audio engine started; SCO PCM \(Int(pcmRate)) Hz.\n", stderr)
 } catch {
     fputs("Could not start Core Audio bridge: \(error.localizedDescription)\n", stderr)
     exit(2)
 }
 
 DispatchQueue.global(qos: .userInitiated).async {
-    var playbackFormat: AVAudioFormat?
+    var playbackFormat: AVAudioFormat? = playbackOnly ? nil : scoPCMFormat
     while let header = readExactStdin(7) {
         let rate = UInt32(header[0]) | (UInt32(header[1]) << 8) | (UInt32(header[2]) << 16) | (UInt32(header[3]) << 24)
         let channels = Int(header[4])
@@ -144,6 +150,10 @@ DispatchQueue.global(qos: .userInitiated).async {
         if playbackFormat == nil {
             playbackFormat = format
             engine.connect(player, to: engine.mainMixerNode, format: format)
+        }
+        guard playbackFormat == format else {
+            fputs("Unexpected PCM playback format: \(rate) Hz, \(channels) channels.\n", stderr)
+            continue
         }
         buffer.frameLength = AVAudioFrameCount(frames)
         for frame in 0..<frames {

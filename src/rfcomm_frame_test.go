@@ -91,7 +91,7 @@ func TestRFCOMMHFPControlAndCreditNegotiation(t *testing.T) {
 	if got[2][0] != 0x01 || !bytes.Contains(got[2], []byte{0xE3, 0x05, 0x0F, 0x8D}) {
 		t.Fatalf("initial responder MSC = % X, want responder MCC command C/R=1 and V.24 0x8D", got[2])
 	}
-	if got[3][0] != 0x0D || got[3][1] != 0xEF || !bytes.Contains(got[3], []byte("AT+BRSF=0\r")) {
+	if got[3][0] != 0x0D || got[3][1] != 0xEF || !bytes.Contains(got[3], expectedHFPFeatureCommand()) {
 		t.Fatalf("initial HF command = % X, want responder UIH on DLCI 3", got[3])
 	}
 

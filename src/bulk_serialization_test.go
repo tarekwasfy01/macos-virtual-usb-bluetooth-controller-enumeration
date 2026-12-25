@@ -425,6 +425,7 @@ func TestIsochronousSCOOutputReturnsPerFrameCompletion(t *testing.T) {
 	for i := range packet {
 		packet[i] = byte(i + 1)
 	}
+	packet[0], packet[1], packet[2] = 0x41, 0x00, byte(len(packet)-3)
 	req := &submitRequest{
 		Basic:                usbipBasic{Command: usbipCmdSubmit, SeqNum: 20, Direction: usbipDirOut, Endpoint: 3},
 		TransferBufferLength: 36,

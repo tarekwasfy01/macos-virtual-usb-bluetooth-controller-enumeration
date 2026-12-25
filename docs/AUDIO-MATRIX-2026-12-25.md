@@ -2,12 +2,12 @@
 
 Four sequential live cases imported the virtual USB/IP server on the development Mac. The cases used the default, CSR identity, Broadcom minimal, and Intel reference profiles. These are emulator profiles and do not represent complete chipset firmware implementations.
 
-| Profile | USB/IP import | Daemon open marker | A2DP/HFP markers | Audio payload |
-| --- | --- | --- | --- | --- |
-| Default | observed | not observed | not observed | unverified |
-| CSR | observed | not observed | not observed | unverified |
-| Broadcom | observed | not observed | not observed | unverified |
-| Intel reference | observed | not observed | not observed | unverified |
+
+- **Profile** Default · **USB/IP import** observed · **Daemon open marker** not observed · **A2DP/HFP markers** not observed · **Audio payload** unverified
+- **Profile** CSR · **USB/IP import** observed · **Daemon open marker** not observed · **A2DP/HFP markers** not observed · **Audio payload** unverified
+- **Profile** Broadcom · **USB/IP import** observed · **Daemon open marker** not observed · **A2DP/HFP markers** not observed · **Audio payload** unverified
+- **Profile** Intel reference · **USB/IP import** observed · **Daemon open marker** not observed · **A2DP/HFP markers** not observed · **Audio payload** unverified
+
 
 The initial run lacked the Bluetooth-Connect helper. It was built and the cases were repeated with a 20-second observation window. The runner's inventory and marker counts do not establish controller ownership or audio connection. Its USB name check only recognizes the default identity. The physical controller was not captured by this runner. The existing capture-first procedure is needed to reproduce the previously reported takeover on this host.
 

@@ -1,5 +1,7 @@
 # HCI vendor-response research (2026-12-14)
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 ## `WriteLeHostSupported (status=628)` interpretation and fix
 
 The 2026-12-14 21:13 daemon log records `OI_HCICMD_WriteLeHostSupported
@@ -290,13 +292,13 @@ virtual location `0x81100000` three or four times while capture was active.
 Thus this matrix began after discovery/open; its decisive differences are in
 the HCI initialization branch, not whether macOS noticed the USB candidate.
 
-| FCFE return parameters | Virtual HCI sequence after FCFE | Daemon result during the virtual capture |
-| --- | --- | --- |
-| `01` | no `0x1001`; retries Reset → FC79 → FCFE | HCI initialization failed; UHE callback failed with a non-success status |
-| `00 04 00 00` | no `0x1001`; retries Reset → FC79 → FCFE | `Bluetooth Controller in UHE mode`, then initialization failed |
-| `00 04 00 01` | no `0x1001`; retries the same VSC sequence | `Bluetooth Controller in UHE mode`, then initialization failed |
-| `00 04 00 02` | proceeds to `0x1001`, `0x1002`, `0x1009`, `0x1003`, `0x1004`, `0x2003`; retries this extended sequence | `ReadLocalVersionInformation` reports status 408 but explicitly continues; `SetEventMask` reports status 46, then initialization fails. No `0x0C01` request was observed at USB/IP. |
-| `00 04 01 02` | same progression as `00 04 00 02` | same status-408/46 and initialization-failed sequence |
+
+- **FCFE return parameters** `01` · **Virtual HCI sequence after FCFE** no `0x1001`; retries Reset → FC79 → FCFE · **Daemon result during the virtual capture** HCI initialization failed; UHE callback failed with a non-success status
+- **FCFE return parameters** `00 04 00 00` · **Virtual HCI sequence after FCFE** no `0x1001`; retries Reset → FC79 → FCFE · **Daemon result during the virtual capture** `Bluetooth Controller in UHE mode`, then initialization failed
+- **FCFE return parameters** `00 04 00 01` · **Virtual HCI sequence after FCFE** no `0x1001`; retries the same VSC sequence · **Daemon result during the virtual capture** `Bluetooth Controller in UHE mode`, then initialization failed
+- **FCFE return parameters** `00 04 00 02` · **Virtual HCI sequence after FCFE** proceeds to `0x1001`, `0x1002`, `0x1009`, `0x1003`, `0x1004`, `0x2003`; retries this extended sequence · **Daemon result during the virtual capture** `ReadLocalVersionInformation` reports status 408 but explicitly continues; `SetEventMask` reports status 46, then initialization fails. No `0x0C01` request was observed at USB/IP.
+- **FCFE return parameters** `00 04 01 02` · **Virtual HCI sequence after FCFE** same progression as `00 04 00 02` · **Daemon result during the virtual capture** same status-408/46 and initialization-failed sequence
+
 
 The two `...02` cases are the first candidates in this matrix to pass the
 UHE-mode branch and reach standard HCI reads. The middle byte variation did
@@ -770,11 +772,11 @@ The public [AsahiLinux issue #85](https://github.com/AsahiLinux/docs/issues/85)
 includes PacketLogger-derived command/response examples from a Broadcom Mac
 controller. The HCI Command Complete return parameters shown there are:
 
-| FCE9 subcommand | Observed input shape | Observed return parameters | Interpretation |
-| --- | --- | --- | --- |
-| `0x01` | 5 bytes, subcommand plus four bytes | `00 01` | success, echoed subcommand |
-| `0x1E` | 1 byte | `00 1E 64 64` | success, subcommand, two 0x64 thresholds |
-| `0x32` | 54 bytes | `11 32` | Unsupported Feature or Parameter Value, echoed subcommand |
+
+- **FCE9 subcommand** `0x01` · **Observed input shape** 5 bytes, subcommand plus four bytes · **Observed return parameters** `00 01` · **Interpretation** success, echoed subcommand
+- **FCE9 subcommand** `0x1E` · **Observed input shape** 1 byte · **Observed return parameters** `00 1E 64 64` · **Interpretation** success, subcommand, two 0x64 thresholds
+- **FCE9 subcommand** `0x32` · **Observed input shape** 54 bytes · **Observed return parameters** `11 32` · **Interpretation** Unsupported Feature or Parameter Value, echoed subcommand
+
 
 The emulator now serves these observed shapes only when the internal-name
 compatibility profile is enabled. The third response is intentionally the

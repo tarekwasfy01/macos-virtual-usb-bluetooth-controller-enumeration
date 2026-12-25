@@ -1,5 +1,7 @@
 # USB enumeration and Bluetooth attach
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 A USB device can enumerate successfully without being selected as the active Bluetooth controller. Treat these as separate layers:
 
 1. USB/IP bus/device registration and descriptor reads.

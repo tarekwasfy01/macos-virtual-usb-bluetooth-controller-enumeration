@@ -47,6 +47,21 @@ func TestClassicScanAndExtendedInquiryWritesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAppleAudioVendorCommandsCompleteSuccessfully(t *testing.T) {
+	var events [][]byte
+	h := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,
+		func(p []byte) { events = append(events, append([]byte(nil), p...)) }, nil, nil)
+	h.HandleCommand([]byte{0x57, 0xFC, 3, 0x0B, 0x00, 0x01})
+	if got := events[len(events)-1]; !bytes.Equal(got, []byte{0x0E, 0x04, 0x01, 0x57, 0xFC, 0x00}) {
+		t.Fatalf("FC57 completion = % X", got)
+	}
+	h.HandleCommand([]byte{0xE2, 0xFC, 8, 0x04, 0x00, 0x00, 0x00, 0x2D, 0x00, 0x00, 0x00})
+	want := []byte{0x0E, 0x0D, 0x01, 0xE2, 0xFC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	if got := events[len(events)-1]; !bytes.Equal(got, want) {
+		t.Fatalf("FCE2 completion = % X, want % X", got, want)
+	}
+}
+
 func TestInvalidClassicScanAndEIRWritesDoNotMutateState(t *testing.T) {
 	var events [][]byte
 	h := NewHCIController("02:00:00:BA:00:11", "test", t.TempDir(), false, nil,

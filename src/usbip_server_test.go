@@ -11,6 +11,23 @@ import (
 	"time"
 )
 
+func TestIntelReferenceCanExposeEmptyIdleSCOAlternate(t *testing.T) {
+	d := newVirtualUSBDevice("1-1", 1, usbProductA, "test", "02:00:00:CA:00:21", "", false, nil)
+	d.intelReference = true
+	before := d.configurationDescriptor()
+	d.advertiseIdleSCO = false
+	after := d.configurationDescriptor()
+	idle := []byte{9, 4, 1, 0, 0, 0xe0, 1, 1, 0}
+	if len(after) != len(before)-14 || int(binary.LittleEndian.Uint16(after[2:4])) != len(after) {
+		t.Fatal("configuration must omit exactly two endpoint descriptors")
+	}
+	alt0 := bytes.Index(after, idle)
+	active := []byte{9, 4, 1, 1, 2, 0xe0, 1, 1, 0}
+	if alt0 < 0 || !bytes.HasPrefix(after[alt0+len(idle):], active) {
+		t.Fatalf("idle SCO alternate is not empty or active alternate was removed: % X", after)
+	}
+}
+
 func TestBluetoothUSBDescriptorTopology(t *testing.T) {
 	device := deviceDescriptor(usbProductA)
 	if got := device[4:7]; string(got) != string([]byte{0xE0, 0x01, 0x01}) {

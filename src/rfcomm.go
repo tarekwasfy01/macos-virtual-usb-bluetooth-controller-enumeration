@@ -7,19 +7,33 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration/src/sbcdecode"
 )
 
 type RFCOMMState struct {
-	mu         sync.Mutex
-	conn       *BTConnection
-	verbose    bool
-	send       func(ch *L2CAPChannel, data []byte)
-	channel    *L2CAPChannel
-	dlciOpen   bool
-	stage      int
-	agFeatures uint32
-	rxBuffer   []byte
-	dlcs       map[byte]*rfcommDLCState
+	mu                       sync.Mutex
+	conn                     *BTConnection
+	verbose                  bool
+	send                     func(ch *L2CAPChannel, data []byte)
+	channel                  *L2CAPChannel
+	dlciOpen                 bool
+	stage                    int
+	agFeatures               uint32
+	hfFeatures               uint32
+	codecNegotiation         bool
+	availableCodecs          map[byte]bool
+	selectedCodec            byte
+	waitingCodecConfirmation bool
+	slcEstablished           bool
+	// indicators records unsolicited AG indicator updates.  In particular,
+	// call=1 (indicator 2) is the host's observable trigger for opening the
+	// SCO link.  Keeping this state makes a successful RFCOMM exchange
+	// distinguishable from a SCO transport that was never requested.
+	indicators     map[int]int
+	audioRequested bool
+	rxBuffer       []byte
+	dlcs           map[byte]*rfcommDLCState
 }
 
 type rfcommDLCState struct {
@@ -30,7 +44,7 @@ type rfcommDLCState struct {
 }
 
 func NewRFCOMMState(conn *BTConnection, verbose bool, send func(ch *L2CAPChannel, data []byte)) *RFCOMMState {
-	return &RFCOMMState{conn: conn, verbose: verbose, send: send, dlcs: make(map[byte]*rfcommDLCState)}
+	return &RFCOMMState{conn: conn, verbose: verbose, send: send, dlcs: make(map[byte]*rfcommDLCState), indicators: make(map[int]int), availableCodecs: map[byte]bool{1: true}}
 }
 func (r *RFCOMMState) logf(f string, args ...any) {
 	if r.verbose {
@@ -343,9 +357,13 @@ func (r *RFCOMMState) sendMSC(ch *L2CAPChannel, dlci byte) {
 
 func (r *RFCOMMState) beginHFP(ch *L2CAPChannel, dlci byte) {
 	time.Sleep(80 * time.Millisecond)
-	// This endpoint implements the mandatory CVSD HFP path and advertises no
-	// optional HF feature bits in its SDP record.
-	r.sendAT(ch, dlci, "AT+BRSF=0\r")
+	r.mu.Lock()
+	if sbcdecode.MSBCAvailable {
+		r.hfFeatures = 1 << 7
+	}
+	features := r.hfFeatures
+	r.mu.Unlock()
+	r.sendAT(ch, dlci, "AT+BRSF="+strconv.FormatUint(uint64(features), 10)+"\r")
 }
 func (r *RFCOMMState) sendAT(ch *L2CAPChannel, dlci byte, s string) {
 	r.logf("TX %q", strings.TrimSpace(s))
@@ -411,6 +429,50 @@ func (r *RFCOMMState) handleAT(ch *L2CAPChannel, dlci byte, info []byte) {
 func (r *RFCOMMState) handleATLine(ch *L2CAPChannel, dlci byte, line string) {
 	r.logf("RX %q", line)
 	upper := strings.ToUpper(line)
+	if strings.HasPrefix(upper, "+CIEV:") {
+		// +CIEV is an unsolicited Audio Gateway indicator update.  The
+		// standard indicator order advertised by our CIND response is:
+		// service=1, call=2, callsetup=3, battchg=4, signal=5,
+		// roam=6, callheld=7.  The call indicator is the useful boundary
+		// for correlating RFCOMM with the later HCI SCO command.
+		fields := strings.Split(strings.TrimSpace(line[len("+CIEV:"):]), ",")
+		if len(fields) == 2 {
+			index, indexErr := strconv.Atoi(strings.TrimSpace(fields[0]))
+			value, valueErr := strconv.Atoi(strings.TrimSpace(fields[1]))
+			if indexErr == nil && valueErr == nil {
+				r.mu.Lock()
+				if r.indicators == nil {
+					r.indicators = make(map[int]int)
+				}
+				r.indicators[index] = value
+				if index == 2 && value == 1 {
+					r.audioRequested = true
+				}
+				audioRequested := r.audioRequested
+				r.mu.Unlock()
+				r.logf("HFP AG indicator index=%d value=%d audioRequested=%t", index, value, audioRequested)
+			}
+		}
+		return
+	}
+	if strings.HasPrefix(upper, "+BCS:") {
+		value := strings.TrimSpace(line[len("+BCS:"):])
+		codec, err := strconv.ParseUint(value, 10, 8)
+		r.mu.Lock()
+		valid := err == nil && r.slcEstablished && !r.waitingCodecConfirmation &&
+			r.codecNegotiation && r.availableCodecs[byte(codec)]
+		if valid {
+			r.selectedCodec = byte(codec)
+			r.waitingCodecConfirmation = true
+		}
+		r.mu.Unlock()
+		if valid {
+			r.sendAT(ch, dlci, "AT+BCS="+strconv.FormatUint(codec, 10)+"\r")
+		} else {
+			r.sendAT(ch, dlci, "ERROR\r")
+		}
+		return
+	}
 	if strings.HasPrefix(upper, "+BRSF:") {
 		value := strings.TrimSpace(line[len("+BRSF:"):])
 		features, err := strconv.ParseUint(value, 10, 32)
@@ -423,34 +485,89 @@ func (r *RFCOMMState) handleATLine(ch *L2CAPChannel, dlci byte, line string) {
 		}
 		r.mu.Lock()
 		r.agFeatures = uint32(features)
+		r.codecNegotiation = r.hfFeatures&(1<<7) != 0 && r.agFeatures&(1<<9) != 0
 		r.mu.Unlock()
 		return
 	}
-	if upper == "ERROR" || strings.HasPrefix(upper, "+CME ERROR") {
-		r.mu.Lock()
-		r.stage = 5
+	rejected := upper == "ERROR" || strings.HasPrefix(upper, "+CME ERROR")
+	if upper != "OK" && !rejected {
+		return
+	}
+	r.mu.Lock()
+	if r.waitingCodecConfirmation {
+		codec := r.selectedCodec
+		r.waitingCodecConfirmation = false
+		if !rejected {
+			r.conn.hfpCodec.Store(uint32(codec))
+		}
+		r.mu.Unlock()
+		r.logf("HFP codec confirmation codec=%d accepted=%t", codec, !rejected)
+		return
+	}
+	if rejected {
+		r.stage = 6
 		r.mu.Unlock()
 		r.logf("AG rejected HFP service-level setup")
 		return
 	}
-	if upper != "OK" {
+	if r.stage >= 4 && (!r.codecNegotiation || r.stage >= 5) {
+		r.mu.Unlock()
 		return
 	}
-	r.mu.Lock()
 	stage := r.stage
 	r.stage++
 	r.mu.Unlock()
 	switch stage {
 	case 0:
-		// Codec negotiation is not advertised, so continue with the mandatory
-		// AG-indicator exchange instead of sending AT+BAC.
-		r.sendAT(ch, dlci, "AT+CIND=?\r")
+		r.mu.Lock()
+		negotiate := r.codecNegotiation
+		r.mu.Unlock()
+		if negotiate {
+			r.mu.Lock()
+			r.availableCodecs = map[byte]bool{1: true, 2: true}
+			r.mu.Unlock()
+			r.sendAT(ch, dlci, "AT+BAC=1,2\r")
+		} else {
+			r.sendAT(ch, dlci, "AT+CIND=?\r")
+		}
 	case 1:
-		r.sendAT(ch, dlci, "AT+CIND?\r")
+		r.mu.Lock()
+		negotiate := r.codecNegotiation
+		r.mu.Unlock()
+		if negotiate {
+			r.sendAT(ch, dlci, "AT+CIND=?\r")
+		} else {
+			r.sendAT(ch, dlci, "AT+CIND?\r")
+		}
 	case 2:
-		r.sendAT(ch, dlci, "AT+CMER=3,0,0,1\r")
+		r.mu.Lock()
+		negotiate := r.codecNegotiation
+		r.mu.Unlock()
+		if negotiate {
+			r.sendAT(ch, dlci, "AT+CIND?\r")
+		} else {
+			r.sendAT(ch, dlci, "AT+CMER=3,0,0,1\r")
+		}
 	case 3:
-		r.logf("HFP service-level connection established (mandatory CVSD profile)")
+		r.mu.Lock()
+		negotiate := r.codecNegotiation
+		r.mu.Unlock()
+		if negotiate {
+			r.sendAT(ch, dlci, "AT+CMER=3,0,0,1\r")
+			break
+		}
+		r.mu.Lock()
+		r.slcEstablished = true
+		r.mu.Unlock()
+		r.logf("HFP service-level connection established (CVSD fallback)")
+		if r.conn.Accessory.CableIndex > 0 {
+			log.Printf("Cable HFP[%s] service-level connection established", r.conn.Accessory.Name)
+		}
+	case 4:
+		r.mu.Lock()
+		r.slcEstablished = true
+		r.mu.Unlock()
+		r.logf("HFP service-level connection established (codec negotiation available; CVSD selected until AG selects a codec)")
 		if r.conn.Accessory.CableIndex > 0 {
 			log.Printf("Cable HFP[%s] service-level connection established", r.conn.Accessory.Name)
 		}

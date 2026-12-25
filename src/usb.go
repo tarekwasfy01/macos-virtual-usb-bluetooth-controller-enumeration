@@ -198,12 +198,50 @@ func broadcomMinimalHCIConfiguration(eventPacketSize uint16) []byte {
 // capture-first tests and is not suitable for a released or network-facing
 // virtual Bluetooth product.
 func intel80870032ReferenceConfiguration() []byte {
+	return intel80870032ReferenceConfigurationWithEventPacketSize(64)
+}
+
+// The reference builders provide a complete, validated descriptor list.
+func withoutIntelIdleSCOEndpoints(config []byte) []byte {
+	out := append([]byte(nil), config[:9]...)
+	idleSCO := false
+	for offset := 9; offset < len(config); {
+		length := int(config[offset])
+		descriptor := config[offset : offset+length]
+		offset += length
+		switch descriptor[1] {
+		case 4:
+			idleSCO = descriptor[2] == 1 && descriptor[3] == 0
+			if idleSCO {
+				descriptor = append([]byte(nil), descriptor...)
+				descriptor[4] = 0
+			}
+		case 5:
+			if idleSCO {
+				continue
+			}
+		}
+		out = append(out, descriptor...)
+	}
+	binary.LittleEndian.PutUint16(out[2:4], uint16(len(out)))
+	return out
+}
+
+// intel80870032ReferenceConfigurationWithEventPacketSize preserves the
+// captured Intel topology while allowing a local interrupt-budget experiment.
+// Some macOS USB host-controller states reject a 64-byte interrupt pipe with
+// IOUSBHostErrorDomain -536870181; 16 bytes is a legal HCI event max packet
+// size and lets us separate descriptor budgeting from HFP/SCO behavior.
+func intel80870032ReferenceConfigurationWithEventPacketSize(eventPacketSize uint16) []byte {
+	if eventPacketSize != 16 && eventPacketSize != 64 {
+		eventPacketSize = 64
+	}
 	b := make([]byte, 0, 200)
 	b = append(b, 9, 2, 0, 0, 2, 1, 0, 0xE0, 0x32)
 
 	// Interface 0: interrupt events, then bulk OUT/IN ACL endpoints.
 	b = append(b, 9, 4, 0, 0, 3, 0xE0, 0x01, 0x01, 0)
-	b = append(b, 7, 5, 0x81, 0x03, 64, 0, 1)
+	b = append(b, 7, 5, 0x81, 0x03, byte(eventPacketSize), byte(eventPacketSize>>8), 1)
 	b = append(b, 7, 5, 0x02, 0x02, 64, 0, 1)
 	b = append(b, 7, 5, 0x82, 0x02, 64, 0, 1)
 
@@ -225,7 +263,11 @@ func intel80870032ReferenceConfiguration() []byte {
 // unrelated generic configuration when testing the captured HCI response
 // profile over the proven bulk path.
 func intel80870032ReferenceConfigurationWithBulkSerializationAlt() []byte {
-	config := intel80870032ReferenceConfiguration()
+	return intel80870032ReferenceConfigurationWithBulkSerializationAltAndEventPacketSize(64)
+}
+
+func intel80870032ReferenceConfigurationWithBulkSerializationAltAndEventPacketSize(eventPacketSize uint16) []byte {
+	config := intel80870032ReferenceConfigurationWithEventPacketSize(eventPacketSize)
 	insertAt := -1
 	for offset := 9; offset+2 <= len(config); {
 		length := int(config[offset])

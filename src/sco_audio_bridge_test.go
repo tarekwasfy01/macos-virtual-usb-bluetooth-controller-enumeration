@@ -1,12 +1,39 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestSCOBridgeWidebandPCMFraming(t *testing.T) {
+	bridge := newProcessSCOAudioBridge("")
+	bridge.wideband = true
+	first := bytes.Repeat([]byte{0x12, 0x34}, 120)
+	second := bytes.Repeat([]byte{0x56, 0x78}, 120)
+	bridge.readFrames(bytes.NewReader(append(append([]byte(nil), first...), second...)))
+	for _, want := range [][]byte{first, second} {
+		if got := bridge.ReadPCMFrame(); !bytes.Equal(got, want) {
+			t.Fatalf("capture frame has %d bytes or incorrect samples", len(got))
+		}
+	}
+	samples := make([]int16, 120)
+	samples[119] = -650
+	bridge.WritePCMFrame(samples)
+	select {
+	case packet := <-bridge.play:
+		if len(packet) != 247 || binary.LittleEndian.Uint32(packet[:4]) != 16000 ||
+			packet[4] != 1 || binary.LittleEndian.Uint16(packet[5:7]) != 120 ||
+			int16(binary.LittleEndian.Uint16(packet[245:])) != -650 {
+			t.Fatalf("incorrect wideband playback frame: % x", packet)
+		}
+	default:
+		t.Fatal("wideband playback frame was not queued")
+	}
+}
 
 func TestSCOBridgeWaitsForCoreAudioReadiness(t *testing.T) {
 	for _, tc := range []struct {

@@ -4,6 +4,18 @@ package sbcdecode
 
 import "errors"
 
+const MSBCAvailable = false
+
+type Encoder struct{}
+
+func NewEncoder() *Encoder { return &Encoder{} }
+func (*Encoder) EncodeH2MSBC([]int16) ([]byte, error) {
+	return nil, errors.New("mSBC encoder is unavailable in this build")
+}
+func (*Decoder) DecodeH2MSBC([]byte) (Frame, error) {
+	return Frame{}, errors.New("mSBC decoder is unavailable in this build")
+}
+
 type Decoder struct{}
 type Frame struct {
 	PCM                            []int16

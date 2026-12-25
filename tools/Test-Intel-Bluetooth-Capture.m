@@ -226,16 +226,12 @@ static void stopCapture(int signalNumber) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         BOOL capture = NO;
-        BOOL unconfigureDuringCapture = NO;
         dumpDescriptors = NO;
         probeIntelVersion = NO;
         int seconds = 10;
         for (int i = 1; i < argc; ++i) {
             if (strcmp(argv[i], "--capture") == 0) {
                 capture = YES;
-            } else if (strcmp(argv[i], "--unconfigure-during-capture") == 0) {
-                capture = YES;
-                unconfigureDuringCapture = YES;
             } else if (strcmp(argv[i], "--dump-descriptors") == 0) {
                 dumpDescriptors = YES;
             } else if (strcmp(argv[i], "--probe-intel-version") == 0) {
@@ -250,16 +246,12 @@ int main(int argc, const char *argv[]) {
                 }
                 seconds = (int)parsed;
             } else {
-                fprintf(stderr, "Usage: %s [--capture] [--unconfigure-during-capture] [--dump-descriptors] [--probe-intel-version] [--seconds 1..120]\n", argv[0]);
+                fprintf(stderr, "Usage: %s [--capture] [--dump-descriptors] [--probe-intel-version] [--seconds 1..120]\n", argv[0]);
                 return 2;
             }
         }
         if (argc > 1 && !capture) {
-            fprintf(stderr, "Usage: %s [--capture] [--unconfigure-during-capture] [--dump-descriptors] [--probe-intel-version] [--seconds 1..120]\n", argv[0]);
-            return 2;
-        }
-        if (unconfigureDuringCapture && probeIntelVersion) {
-            fputs("--unconfigure-during-capture and --probe-intel-version are separate tests; choose one.\n", stderr);
+            fprintf(stderr, "Usage: %s [--capture] [--dump-descriptors] [--probe-intel-version] [--seconds 1..120]\n", argv[0]);
             return 2;
         }
         NSDictionary *criteria = @{
@@ -318,19 +310,6 @@ int main(int argc, const char *argv[]) {
             dumpBOS(bos);
             fflush(stdout);
         }
-        BOOL restoreConfiguration = NO;
-        if (unconfigureDuringCapture) {
-            NSError *configurationError = nil;
-            if (![host configureWithValue:0 matchInterfaces:NO error:&configurationError]) {
-                fprintf(stderr, "Temporary SET_CONFIGURATION(0) failed: %s\n",
-                        configurationError.description.UTF8String ?: "unknown error");
-                [host destroy];
-                return 1;
-            }
-            restoreConfiguration = YES;
-            puts("Internal USB controller temporarily unconfigured (SET_CONFIGURATION=0). It remains enumerated on the bus.");
-            fflush(stdout);
-        }
         if (probeIntelVersion) {
             puts("Read-only Intel FC05/FF probe: this sends one HCI command and captures its event; Bluetooth will be briefly interrupted.");
             fflush(stdout);
@@ -342,20 +321,8 @@ int main(int argc, const char *argv[]) {
         printf("Capture opened. Releasing in %d seconds or on Ctrl-C.\n", seconds);
         fflush(stdout);
         for (int i = 0; i < seconds && !stopped; ++i) sleep(1);
-        BOOL restored = YES;
-        if (restoreConfiguration) {
-            NSError *configurationError = nil;
-            restored = [host configureWithValue:1 matchInterfaces:NO error:&configurationError];
-            if (restored) {
-                puts("Internal USB controller configuration restored to 1 before releasing capture.");
-            } else {
-                fprintf(stderr, "WARNING: restoring Intel USB configuration 1 failed: %s\n",
-                        configurationError.description.UTF8String ?: "unknown error");
-            }
-            fflush(stdout);
-        }
         [host destroy];
         puts("Capture released. Check that bluetoothd reopens the Intel device.");
-        return restored ? 0 : 1;
+        return 0;
     }
 }

@@ -51,6 +51,7 @@ func main() {
 		usbSCOAsBulk                 = flag.Bool("usb-diagnostic-sco-as-bulk", false, "LOCAL INVALID-PROFILE TEST ONLY: describe active SCO endpoints as Bulk to test UserHCI pipe creation; cannot carry Bluetooth SCO audio")
 		usbLegacyProtocol            = flag.Bool("usb-legacy-device-protocol", false, "LOCAL DIAGNOSTIC ONLY: use the historical Bluetooth USB device protocol value 0x04")
 		cableTapHelper               = flag.String("cable-tap-helper", "", "CoreAudio process-tap input helper executable (macOS 14.2+)")
+		cableSpeakerHelper           = flag.String("cable-speaker-helper", "", "CoreAudio playback tap helper executable for direct PCM cable routing")
 		cableCaptureWindow           = flag.Int("cable-monitor-window-seconds", 0, "limit diagnostic audio files to a short rolling window, 1–30 seconds; 0 preserves full captures")
 		audioOnly                    = flag.Bool("audio-only", false, "LOCAL DIAGNOSTIC ONLY: expose configured audio accessories only; suppress keyboard, mouse, and gamepad advertisements")
 		cableRoutesFile              = flag.String("cable-routes-file", "", "JSON routing plan, monitored for live changes")
@@ -67,6 +68,7 @@ func main() {
 		usbTestVendorID              = flag.Int("usb-test-vendor-id", -1, "LOCAL TEST ONLY: override vendor ID for Intel-descriptor or Broadcom profile experiments")
 		usbTestProductID             = flag.Int("usb-test-product-id", -1, "LOCAL TEST ONLY: override product ID for Intel-descriptor or Broadcom profile experiments")
 		intelHCIResponseTest         = flag.Bool("intel-hci-response-test-profile", false, "LOCAL TEST ONLY: use the capture-backed Intel HCI response profile with an Intel descriptor test profile")
+		intelHCI16EventTest          = flag.Bool("intel-hci-16-event-test-profile", false, "LOCAL TEST ONLY: keep Intel descriptor topology but use a 16-byte interrupt-IN endpoint to diagnose host interrupt budgeting")
 		scoTestTone                  = flag.Bool("sco-test-tone", false, "emit an opt-in 440 Hz, 16-bit PCM HCI tone over an active SCO link")
 		scoInputTestTone             = flag.Bool("sco-input-test-tone", false, "LOCAL DIAGNOSTIC ONLY: emit an opt-in 440 Hz HCI SCO-IN signal for measuring the macOS Bluetooth microphone input")
 		licenses                     = flag.Bool("licenses", false, "show embedded usbip-win2 license")
@@ -321,8 +323,18 @@ func main() {
 			}
 			defer stopTaps()
 		}
-	} else if *cableTapHelper != "" {
-		log.Fatal("--cable-tap-helper requires --cable-routes-file")
+		if *cableSpeakerHelper != "" {
+			if *cableTapHelper == "" {
+				log.Fatal("--cable-speaker-helper requires --cable-tap-helper")
+			}
+			stopSpeakers, err := server.startCableSpeakerTaps(*cableSpeakerHelper, *audioCablePairs)
+			if err != nil {
+				log.Fatalf("CoreAudio cable playback: %v", err)
+			}
+			defer stopSpeakers()
+		}
+	} else if *cableTapHelper != "" || *cableSpeakerHelper != "" {
+		log.Fatal("CoreAudio cable helpers require --cable-routes-file")
 	}
 	if connectOnImport {
 		if runtime.GOOS != "darwin" {
@@ -516,6 +528,10 @@ func main() {
 		if *intelUSBIdentityTest || *intelReferenceDescriptorTest {
 			// These values are the remaining tested Intel HCI descriptor fields.
 			device.eventPacketSize = 64
+			if *intelHCI16EventTest {
+				device.eventPacketSize = 16
+				device.intelEventPacketSizeExplicit = true
+			}
 			// Keep the captured Intel topology byte-for-byte by default. Select
 			// interface 0 alt 1 only through --intel-usb-bulk-alt-test-profile.
 			device.omitBulkSerializationAlt = !*intelBulkAltTest

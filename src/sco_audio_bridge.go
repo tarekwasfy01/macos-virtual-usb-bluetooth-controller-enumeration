@@ -33,6 +33,7 @@ type AudioPCMOutput interface {
 type processSCOAudioBridge struct {
 	helper       string
 	playbackOnly bool
+	wideband     bool
 	cmd          *exec.Cmd
 	stdin        io.WriteCloser
 	frames       chan []byte
@@ -67,6 +68,9 @@ func (b *processSCOAudioBridge) Start() error {
 	if b.playbackOnly {
 		args = append(args, "--playback-only")
 	}
+	if b.wideband {
+		args = append(args, "--wideband")
+	}
 	b.cmd = exec.Command(b.helper, args...)
 	stdout, err := b.cmd.StdoutPipe()
 	if err != nil {
@@ -91,8 +95,12 @@ func (b *processSCOAudioBridge) Start() error {
 			line := scanner.Text()
 			log.Printf("Core Audio bridge: %s", line)
 			if strings.Contains(line, "Core Audio engine started") {
+				var formatErr error
+				if b.wideband && !strings.Contains(line, "SCO PCM 16000 Hz") {
+					formatErr = fmt.Errorf("Core Audio helper does not support 16 kHz SCO PCM; rebuild SCO-Audio-Bridge")
+				}
 				select {
-				case b.ready <- nil:
+				case b.ready <- formatErr:
 				default:
 				}
 			} else if strings.Contains(line, "Core Audio unavailable") || strings.Contains(line, "Could not start Core Audio") {
@@ -144,8 +152,12 @@ func (b *processSCOAudioBridge) waitUntilReady(mode string, timeout time.Duratio
 }
 
 func (b *processSCOAudioBridge) readFrames(reader io.Reader) {
+	frameBytes := scoPCMFrameBytes
+	if b.wideband {
+		frameBytes = 120 * 2
+	}
 	for {
-		frame := make([]byte, scoPCMFrameBytes)
+		frame := make([]byte, frameBytes)
 		if _, err := io.ReadFull(reader, frame); err != nil {
 			return
 		}
@@ -183,6 +195,10 @@ func (b *processSCOAudioBridge) ReadPCMFrame() []byte {
 }
 
 func (b *processSCOAudioBridge) WritePCMFrame(samples []int16) {
+	if b.wideband {
+		b.WritePCM(samples[:min(len(samples), 120)], 16000, 1)
+		return
+	}
 	b.WritePCM(samples[:min(len(samples), 30)], 8000, 1)
 }
 

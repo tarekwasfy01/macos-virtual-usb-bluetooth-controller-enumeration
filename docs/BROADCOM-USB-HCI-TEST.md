@@ -1,5 +1,7 @@
 # Broadcom USB HCI test profile
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 This is a local interoperability probe, not a production device identity. Start
 the USB/IP server with `--broadcom-bcm20702-test-profile --verbose` to advertise
 the Broadcom BCM20702-family test VID/PID (`0A5C:21E8`), the Bluetooth SIG
@@ -434,27 +436,27 @@ provide the cleanest same-window comparison. They show that device and
 interface nubs exist on both sides, so the virtual interface is not simply
 missing from IORegistry.
 
-| Field | Built-in Intel reference | Virtual Broadcom E0/IAD test | Evidence / status |
-|---|---|---|---|
-| USB identity | `8087:0032` | `0A5C:21E8` | Different VID/PID by design |
-| Device class | `E0/01/01` | `E0/01/01` | Match |
-| USB revision (`bcdUSB`) | `0x0201` | `0x0200` | Different; separately tested with generic `CAFE:4011`, still rejected |
-| Device revision (`bcdDevice`) | `0x0000` | `0x0112` | Different; separately tested with generic profile, still rejected |
-| EP0 max packet | 64 | 64 | Match |
-| Device string indices | manufacturer/product/serial all `0` | indices `1/2/3`, strings Broadcom Corp / BCM920702 Bluetooth 4.0 / VBTA-21E8-11 | Different; no-strings variant separately tested with generic profile, still rejected |
-| Speed | Full-Speed, 12 Mb/s | Full-Speed, 12 Mb/s | Match |
-| Configuration | 1 | 1 | Match at sample time |
-| Bluetooth interface 0 | `E0/01/01`, alt 0, 3 endpoints | `E0/01/01`, alt 0, 3 endpoints | Match at IORegistry-summary level |
-| Bluetooth interface 1 | `E0/01/01`, alt 0, 2 endpoints | `E0/01/01`, alt 0, 2 endpoints | Match at IORegistry-summary level |
-| HCI event endpoint `0x81` | Interrupt IN, max packet **64**, interval 1 | Interrupt IN, max packet **16**, interval 1 | Concrete untested endpoint difference in paired E0 run |
-| ACL endpoints | Bulk OUT `0x02` 64; Bulk IN `0x82` 64 | Bulk OUT `0x02` 64; Bulk IN `0x82` 64 | Match for Full-Speed E0 fixture |
-| SCO alt 0 | Iso IN/OUT `0x83`/`0x03`, zero packet size | Same endpoint addresses and zero packet size | Match |
-| SCO alternate settings | Probe reports alts 1–6, packet sizes 9/17/25/33/49/63 | Spec E0 fixture advertises alts 1–6 with same sizes | Descriptor construction matches; virtual endpoint getters were not collected in this capture |
-| Extra interfaces | Two Bluetooth interfaces in saved interface inventory | Four total interfaces: Bluetooth, diagnostic, DFU; IAD associates first two | Different topology; virtual fixture is composite |
-| USB parent/provider | Physical XHCI tree, parent XHC, location `0x14c00000` | `AppleUSBUserHCI`, synthetic location `0xffffffff80100000` | Fundamental provider/topology difference; cannot be made equal by device descriptors |
-| Active ownership | `bluetoothd` normally; `intel-bt-capture` during this sample | No `bluetoothd` exclusive owner in failed adoption sample | Virtual ownership/HCI open did not occur |
-| Firmware/controller state | `FirmwareLoaded=Yes` | No loaded controller firmware state; virtual radio is an emulator | Different stage/state, downstream of successful HCI attach |
-| Daemon result | Intel separately selected through internal path | Virtual candidate scanned, then external-not-found/internal fallback; no HCI Reset or endpoint traffic | Observed failure occurs before HCI handshake |
+
+- **Field** USB identity · **Built-in Intel reference** `8087:0032` · **Virtual Broadcom E0/IAD test** `0A5C:21E8` · **Evidence / status** Different VID/PID by design
+- **Field** Device class · **Built-in Intel reference** `E0/01/01` · **Virtual Broadcom E0/IAD test** `E0/01/01` · **Evidence / status** Match
+- **Field** USB revision (`bcdUSB`) · **Built-in Intel reference** `0x0201` · **Virtual Broadcom E0/IAD test** `0x0200` · **Evidence / status** Different; separately tested with generic `CAFE:4011`, still rejected
+- **Field** Device revision (`bcdDevice`) · **Built-in Intel reference** `0x0000` · **Virtual Broadcom E0/IAD test** `0x0112` · **Evidence / status** Different; separately tested with generic profile, still rejected
+- **Field** EP0 max packet · **Built-in Intel reference** 64 · **Virtual Broadcom E0/IAD test** 64 · **Evidence / status** Match
+- **Field** Device string indices · **Built-in Intel reference** manufacturer/product/serial all `0` · **Virtual Broadcom E0/IAD test** indices `1/2/3`, strings Broadcom Corp / BCM920702 Bluetooth 4.0 / VBTA-21E8-11 · **Evidence / status** Different; no-strings variant separately tested with generic profile, still rejected
+- **Field** Speed · **Built-in Intel reference** Full-Speed, 12 Mb/s · **Virtual Broadcom E0/IAD test** Full-Speed, 12 Mb/s · **Evidence / status** Match
+- **Field** Configuration · **Built-in Intel reference** 1 · **Virtual Broadcom E0/IAD test** 1 · **Evidence / status** Match at sample time
+- **Field** Bluetooth interface 0 · **Built-in Intel reference** `E0/01/01`, alt 0, 3 endpoints · **Virtual Broadcom E0/IAD test** `E0/01/01`, alt 0, 3 endpoints · **Evidence / status** Match at IORegistry-summary level
+- **Field** Bluetooth interface 1 · **Built-in Intel reference** `E0/01/01`, alt 0, 2 endpoints · **Virtual Broadcom E0/IAD test** `E0/01/01`, alt 0, 2 endpoints · **Evidence / status** Match at IORegistry-summary level
+- **Field** HCI event endpoint `0x81` · **Built-in Intel reference** Interrupt IN, max packet **64**, interval 1 · **Virtual Broadcom E0/IAD test** Interrupt IN, max packet **16**, interval 1 · **Evidence / status** Concrete untested endpoint difference in paired E0 run
+- **Field** ACL endpoints · **Built-in Intel reference** Bulk OUT `0x02` 64; Bulk IN `0x82` 64 · **Virtual Broadcom E0/IAD test** Bulk OUT `0x02` 64; Bulk IN `0x82` 64 · **Evidence / status** Match for Full-Speed E0 fixture
+- **Field** SCO alt 0 · **Built-in Intel reference** Iso IN/OUT `0x83`/`0x03`, zero packet size · **Virtual Broadcom E0/IAD test** Same endpoint addresses and zero packet size · **Evidence / status** Match
+- **Field** SCO alternate settings · **Built-in Intel reference** Probe reports alts 1–6, packet sizes 9/17/25/33/49/63 · **Virtual Broadcom E0/IAD test** Spec E0 fixture advertises alts 1–6 with same sizes · **Evidence / status** Descriptor construction matches; virtual endpoint getters were not collected in this capture
+- **Field** Extra interfaces · **Built-in Intel reference** Two Bluetooth interfaces in saved interface inventory · **Virtual Broadcom E0/IAD test** Four total interfaces: Bluetooth, diagnostic, DFU; IAD associates first two · **Evidence / status** Different topology; virtual fixture is composite
+- **Field** USB parent/provider · **Built-in Intel reference** Physical XHCI tree, parent XHC, location `0x14c00000` · **Virtual Broadcom E0/IAD test** `AppleUSBUserHCI`, synthetic location `0xffffffff80100000` · **Evidence / status** Fundamental provider/topology difference; cannot be made equal by device descriptors
+- **Field** Active ownership · **Built-in Intel reference** `bluetoothd` normally; `intel-bt-capture` during this sample · **Virtual Broadcom E0/IAD test** No `bluetoothd` exclusive owner in failed adoption sample · **Evidence / status** Virtual ownership/HCI open did not occur
+- **Field** Firmware/controller state · **Built-in Intel reference** `FirmwareLoaded=Yes` · **Virtual Broadcom E0/IAD test** No loaded controller firmware state; virtual radio is an emulator · **Evidence / status** Different stage/state, downstream of successful HCI attach
+- **Field** Daemon result · **Built-in Intel reference** Intel separately selected through internal path · **Virtual Broadcom E0/IAD test** Virtual candidate scanned, then external-not-found/internal fallback; no HCI Reset or endpoint traffic · **Evidence / status** Observed failure occurs before HCI handshake
+
 
 The paired E0 test does **not** establish byte-for-byte equivalence. Its most
 actionable USB-level delta is the event endpoint's 16-vs-64-byte maximum packet

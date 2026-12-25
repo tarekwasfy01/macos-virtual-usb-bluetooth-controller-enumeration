@@ -1,5 +1,7 @@
 # Optional Bluetooth audio accessory example
 
+> Controller status — The Intel-reference virtual USB Bluetooth controller initialized on the tested Mac and connected virtual audio profiles. Live HFP PCM remains unverified. See [findings](../../docs/FINDINGS.md).
+
 This example shows optional virtual accessories exported by the USB Bluetooth
 controller. It is not required for controller enumeration or HCI operation.
 

@@ -1,5 +1,7 @@
 # Bluetooth controller profile matrix
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 This focused native matrix compares the currently best generic attach profile
 with alternate generic and third-party identities. It runs one virtual USB
 device at a time and records per-case logs and JSON reports under the ignored
@@ -15,15 +17,15 @@ spoofed IDs represent real hardware.
 
 ## Cases
 
-| Order | Profile | What it isolates |
-| --- | --- | --- |
-| 1 | `CAFE:4011`, Intel-reference descriptors, internal product name, Intel HCI replies | Best-known generic attach path/control |
-| 2–4 | `0A5C:21E8`, `0B05:17CB`, `0A12:0001`, each using the exact same descriptors/product name/HCI replies as case 1, with configuration explicitly set to 1 | Identity-only A/B; prevents “not configured” from being mistaken for controller rejection |
-| 5 | Same generic identity and descriptors, neutral product name; explicitly configured | Product-string classification after configuration |
-| 6 | Same generic identity, internal name, generic HCI replies; explicitly configured | HCI response profile effect after configuration |
-| 7 | Actual Broadcom reference descriptor fixture | Four-interface composite topology with the reference HCI/SCO endpoints |
-| 8–10 | Broadcom minimal E0, 64-byte event endpoint, and internal-like metadata variants | Removes IAD, diagnostic and DFU interfaces, then varies endpoint size and USB metadata |
-| 11–12 | ASUS/Broadcom ID-only and CSR descriptor fixtures; explicitly configured | Separate descriptor-plus-ID probes; not exact chip firmware emulation |
+
+- **Order** 1 · **Profile** `CAFE:4011`, Intel-reference descriptors, internal product name, Intel HCI replies · **What it isolates** Best-known generic attach path/control
+- **Order** 2–4 · **Profile** `0A5C:21E8`, `0B05:17CB`, `0A12:0001`, each using the exact same descriptors/product name/HCI replies as case 1, with configuration explicitly set to 1 · **What it isolates** Identity-only A/B; prevents “not configured” from being mistaken for controller rejection
+- **Order** 5 · **Profile** Same generic identity and descriptors, neutral product name; explicitly configured · **What it isolates** Product-string classification after configuration
+- **Order** 6 · **Profile** Same generic identity, internal name, generic HCI replies; explicitly configured · **What it isolates** HCI response profile effect after configuration
+- **Order** 7 · **Profile** Actual Broadcom reference descriptor fixture · **What it isolates** Four-interface composite topology with the reference HCI/SCO endpoints
+- **Order** 8–10 · **Profile** Broadcom minimal E0, 64-byte event endpoint, and internal-like metadata variants · **What it isolates** Removes IAD, diagnostic and DFU interfaces, then varies endpoint size and USB metadata
+- **Order** 11–12 · **Profile** ASUS/Broadcom ID-only and CSR descriptor fixtures; explicitly configured · **What it isolates** Separate descriptor-plus-ID probes; not exact chip firmware emulation
+
 
 The next matrix adds three minimal Broadcom topology cases because the latest
 identity-only runs opened the virtual device when using Intel-reference

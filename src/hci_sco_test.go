@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration/src/sbcdecode"
 )
 
 func TestSCOInputAttributesPacketsToTheirOwnCable(t *testing.T) {
@@ -55,10 +57,10 @@ func TestSCOTestToneStreamsPCMOverEmittedSCOPackets(t *testing.T) {
 			t.Fatalf("malformed Synchronous Connection Complete event: % X", eventPacket)
 		}
 		params := eventPacket[2:]
-		// These lengths describe the over-air CVSD EV3 frame, not HCI PCM.
+		// The event reports HCI PCM payload lengths for Voice Setting 0x0060.
 		if params[9] != 0x02 || params[10] != 6 || params[11] != 2 ||
-			binary.LittleEndian.Uint16(params[12:14]) != 30 ||
-			binary.LittleEndian.Uint16(params[14:16]) != 30 || params[16] != 0x02 {
+			binary.LittleEndian.Uint16(params[12:14]) != 60 ||
+			binary.LittleEndian.Uint16(params[14:16]) != 60 || params[16] != 0x02 {
 			t.Fatalf("unexpected eSCO air-link parameters: % X", params[9:])
 		}
 	case <-time.After(time.Second):
@@ -463,5 +465,101 @@ func TestEnhancedSetupSynchronousConnectionAcceptsCVSDEV3(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("supported Enhanced Setup did not complete")
+	}
+}
+
+func TestEnhancedSetupSynchronousConnectionAcceptsNegotiatedMSBC(t *testing.T) {
+	if !sbcdecode.MSBCAvailable {
+		t.Skip("mSBC requires the bundled codec")
+	}
+	output := t.TempDir()
+	accessory := NewAccessoryTyped("02:00:00:CA:00:21", "Test headset", 1, DeviceAudioHandsFree)
+	accessory.CableIndex = 1
+	device := newVirtualUSBDevice("1-1", 1, usbProductA, "test", "02:00:00:CA:00:21", output, false, nil)
+	events := make(chan []byte, 2)
+	mediaReady := make(chan struct{}, 1)
+	hci := NewHCIController("02:00:00:BA:00:11", "Test radio", output, false,
+		[]Accessory{accessory}, func(p []byte) { events <- append([]byte(nil), p...) }, nil, func(packet []byte) {
+			device.enqueueHCI(0x03, packet)
+			select {
+			case mediaReady <- struct{}{}:
+			default:
+			}
+		})
+	device.hci = hci
+	t.Cleanup(hci.Reset)
+	connection := &BTConnection{Handle: 0x000b, Accessory: accessory}
+	hci.connections[0x000b] = connection
+	rfcomm := NewRFCOMMState(connection, false, func(_ *L2CAPChannel, _ []byte) {})
+	channel := &L2CAPChannel{}
+	rfcomm.beginHFP(channel, 2)
+	rfcomm.handleAT(channel, 2, []byte("+BRSF: 512\r\nOK\r\nOK\r\nOK\r\nOK\r\nOK\r\n+BCS: 2\r\n"))
+
+	params := []byte{0x0b, 0x00}
+	params = append(params, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0)
+	params = append(params, 0x03, 0, 0, 0, 0, 0x03, 0, 0, 0, 0) // Transparent radio coding.
+	params = append(params, 60, 0, 60, 0)
+	params = append(params, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0)
+	params = append(params, 0x05, 0, 0, 0, 0, 0x05, 0, 0, 0, 0) // mSBC HCI coding.
+	params = append(params, 16, 0, 16, 0, 0, 0, 0, 0)
+	params = append(params, 0, 0, 0, 0, 13, 0, 0x08, 0x00, 2)
+	command := append([]byte{0x3d, 0x04, byte(len(params))}, params...)
+	nextEvent := func() []byte {
+		t.Helper()
+		select {
+		case event := <-events:
+			return event
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for HCI event")
+			return nil
+		}
+	}
+	hci.HandleCommand(command)
+	if got := nextEvent(); !bytes.Equal(got, []byte{0x0f, 4, 0x11, 1, 0x3d, 4}) {
+		t.Fatalf("mSBC accepted before codec acknowledgement: % X", got)
+	}
+	rfcomm.handleAT(channel, 2, []byte("OK\r\n"))
+	pcm := make([]int16, 60)
+	for i := range pcm {
+		pcm[i] = int16(18000 - 400*i)
+	}
+	hci.cablePCMLocked(1).write(pcm, 8000, 1)
+	hci.HandleCommand(command)
+	if got := nextEvent(); !bytes.Equal(got, []byte{0x0f, 4, 0, 1, 0x3d, 4}) {
+		t.Fatalf("mSBC setup status: % X", got)
+	}
+	want := append([]byte{0x2c, 17, 0, 0x41, 0}, accessory.AddressLE[:]...)
+	want = append(want, 2, 12, 6, 60, 0, 60, 0, 3)
+	if got := nextEvent(); !bytes.Equal(got, want) {
+		t.Fatalf("mSBC Synchronous Connection Complete = % X, want % X", got, want)
+	}
+	select {
+	case <-mediaReady:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for cable SCO media")
+	}
+	var packet []byte
+	req := &submitRequest{TransferBufferLength: 17, NumberOfPackets: 1}
+	for len(packet) < 63 {
+		data, descriptors := device.makeSCOFragment(req)
+		n := int(binary.BigEndian.Uint32(descriptors[8:12]))
+		if n == 0 || n > len(data) {
+			t.Fatalf("invalid fragment size %d", n)
+		}
+		packet = append(packet, data[:n]...)
+		device.receiveSCOFragment(data[:n])
+	}
+	if !validHCIPacket(0x03, packet) || len(packet) != 63 || packet[3] != 1 || packet[5] != 0xad {
+		t.Fatalf("invalid HCI mSBC packet: % X", packet)
+	}
+	for _, name := range []string{"Sent-SCO-PCM.wav", "Received-SCO-PCM.wav"} {
+		data, err := os.ReadFile(filepath.Join(accessoryAudioDir(output, accessory), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(data) != 44+240 || binary.LittleEndian.Uint32(data[24:28]) != 16000 ||
+			bytes.Equal(data[44:], make([]byte, 240)) {
+			t.Fatalf("%s does not contain 120 non-silent 16 kHz PCM samples", name)
+		}
 	}
 }

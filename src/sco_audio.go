@@ -18,7 +18,22 @@ type scoAudioFormat uint8
 const (
 	scoAudioPCM16 scoAudioFormat = iota
 	scoAudioCVSD8
+	scoAudioMSBC
 )
+
+func (format scoAudioFormat) pcmRate() int {
+	if format == scoAudioMSBC {
+		return 16000
+	}
+	return scoPCMRate
+}
+
+func (format scoAudioFormat) frameSamples() int {
+	if format == scoAudioMSBC {
+		return 120
+	}
+	return 30
+}
 
 type cvsdEncoder struct {
 	integrator int32
@@ -146,13 +161,17 @@ func newSCOWAVCaptureForAccessory(output string, accessory Accessory) (*scoWAVCa
 }
 
 func newSCOWAVCaptureNamedForAccessory(output string, accessory Accessory, name string) (*scoWAVCapture, error) {
+	return newSCOWAVCaptureAtRateForAccessory(output, accessory, name, scoPCMRate)
+}
+
+func newSCOWAVCaptureAtRateForAccessory(output string, accessory Accessory, name string, rate int) (*scoWAVCapture, error) {
 	dir := accessoryAudioDir(output, accessory)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	capture, err := newSCOWAVCaptureAtNamed(dir, name)
+	capture, err := newSCOWAVCaptureAtRate(dir, name, rate)
 	if err == nil && accessory.CaptureWindowSeconds > 0 {
-		capture.windowBytes = uint32(scoPCMRate * 2 * accessory.CaptureWindowSeconds)
+		capture.windowBytes = uint32(rate * 2 * accessory.CaptureWindowSeconds)
 	}
 	return capture, err
 }
@@ -162,6 +181,10 @@ func newSCOWAVCaptureAt(dir string) (*scoWAVCapture, error) {
 }
 
 func newSCOWAVCaptureAtNamed(dir, name string) (*scoWAVCapture, error) {
+	return newSCOWAVCaptureAtRate(dir, name, scoPCMRate)
+}
+
+func newSCOWAVCaptureAtRate(dir, name string, rate int) (*scoWAVCapture, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -175,8 +198,8 @@ func newSCOWAVCaptureAtNamed(dir, name string) (*scoWAVCapture, error) {
 	binary.LittleEndian.PutUint32(header[16:20], 16)
 	binary.LittleEndian.PutUint16(header[20:22], 1) // Linear PCM.
 	binary.LittleEndian.PutUint16(header[22:24], 1) // Mono.
-	binary.LittleEndian.PutUint32(header[24:28], scoPCMRate)
-	binary.LittleEndian.PutUint32(header[28:32], scoPCMRate*2)
+	binary.LittleEndian.PutUint32(header[24:28], uint32(rate))
+	binary.LittleEndian.PutUint32(header[28:32], uint32(rate*2))
 	binary.LittleEndian.PutUint16(header[32:34], 2)
 	binary.LittleEndian.PutUint16(header[34:36], 16)
 	copy(header[36:40], "data")

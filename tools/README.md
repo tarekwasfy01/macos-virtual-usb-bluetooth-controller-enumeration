@@ -1,5 +1,7 @@
 # Diagnostic tools
 
+> Controller status — The Intel-reference virtual USB Bluetooth controller initialized on the tested Mac and connected virtual audio profiles. Live HFP PCM remains unverified. See [findings](../docs/FINDINGS.md).
+
 ## Controller identity/profile matrix
 
 To compare the best-known generic attach profile against generic-name,

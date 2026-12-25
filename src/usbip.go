@@ -245,39 +245,43 @@ type pendingIN struct {
 }
 
 type virtualUSBDevice struct {
-	info                     usbDeviceInfo
-	identity                 USBIdentityProfile
-	broadcomReference        bool
-	csrReference             bool
-	intelReference           bool
-	broadcomStandardClass    bool
-	broadcomMinimalHCI       bool
-	controllerName           string
-	serial                   string
-	product                  uint16
-	speed                    uint32
-	eventPacketSize          uint16
-	advertiseIdleSCO         bool
-	includeIAD               bool
-	omitBulkSerializationAlt bool
-	spoofSCOAsBulk           bool
-	verbose                  bool
-	hci                      *HCIController
-	mu                       sync.Mutex
-	imported                 bool
-	configuration            byte
-	remoteWakeEnabled        bool
-	altSetting               map[byte]byte
-	haltedEndpoints          map[byte]bool
-	bulkSerialized           bool
-	queues                   map[uint32][][]byte
-	deferredISOPackets       [][]byte
-	audioQueueDrops          uint64
-	isoQueueDrops            uint64
-	isoInOnce                sync.Once
-	isoOutOnce               sync.Once
-	pending                  map[uint32][]*pendingIN
-	pendingBySeq             map[uint32]*pendingIN
+	info                         usbDeviceInfo
+	identity                     USBIdentityProfile
+	broadcomReference            bool
+	csrReference                 bool
+	intelReference               bool
+	broadcomStandardClass        bool
+	broadcomMinimalHCI           bool
+	controllerName               string
+	serial                       string
+	product                      uint16
+	speed                        uint32
+	eventPacketSize              uint16
+	intelEventPacketSizeExplicit bool
+	advertiseIdleSCO             bool
+	includeIAD                   bool
+	omitBulkSerializationAlt     bool
+	spoofSCOAsBulk               bool
+	verbose                      bool
+	hci                          *HCIController
+	mu                           sync.Mutex
+	scoWireMu                    sync.Mutex
+	scoInputRemainder            []byte
+	scoOutputBuffer              []byte
+	imported                     bool
+	configuration                byte
+	remoteWakeEnabled            bool
+	altSetting                   map[byte]byte
+	haltedEndpoints              map[byte]bool
+	bulkSerialized               bool
+	queues                       map[uint32][][]byte
+	deferredISOPackets           [][]byte
+	audioQueueDrops              uint64
+	isoQueueDrops                uint64
+	isoInOnce                    sync.Once
+	isoOutOnce                   sync.Once
+	pending                      map[uint32][]*pendingIN
+	pendingBySeq                 map[uint32]*pendingIN
 }
 
 func newVirtualUSBDevice(busid string, devnum uint32, product uint16, name, addr, output string, verbose bool, accessories []Accessory) *virtualUSBDevice {
@@ -345,10 +349,17 @@ func (d *virtualUSBDevice) configurationDescriptor() []byte {
 	case d.csrReference:
 		config = csr8510ReferenceConfiguration()
 	case d.intelReference:
+		intelEventPacketSize := uint16(64)
+		if d.intelEventPacketSizeExplicit {
+			intelEventPacketSize = d.eventPacketSize
+		}
 		if d.omitBulkSerializationAlt {
-			config = intel80870032ReferenceConfiguration()
+			config = intel80870032ReferenceConfigurationWithEventPacketSize(intelEventPacketSize)
 		} else {
-			config = intel80870032ReferenceConfigurationWithBulkSerializationAlt()
+			config = intel80870032ReferenceConfigurationWithBulkSerializationAltAndEventPacketSize(intelEventPacketSize)
+		}
+		if !d.advertiseIdleSCO {
+			config = withoutIntelIdleSCOEndpoints(config)
 		}
 	case d.broadcomReference:
 		if d.broadcomMinimalHCI {
@@ -473,6 +484,7 @@ func (d *virtualUSBDevice) activeEndpointExistsLocked(address byte) (byte, bool)
 }
 
 func (d *virtualUSBDevice) reset() {
+	d.resetSCOWire()
 	d.mu.Lock()
 	d.configuration = 0
 	d.info.Configuration = 0
@@ -484,6 +496,76 @@ func (d *virtualUSBDevice) reset() {
 	d.deferredISOPackets = nil
 	d.mu.Unlock()
 	d.hci.Reset()
+}
+
+// The native USB host can deliver one isochronous service opportunity per
+// USB/IP request. HCI SCO packets can span several such opportunities.
+func (d *virtualUSBDevice) resetSCOWire() {
+	d.scoWireMu.Lock()
+	d.scoInputRemainder = nil
+	d.scoOutputBuffer = nil
+	d.scoWireMu.Unlock()
+}
+
+func (d *virtualUSBDevice) receiveSCOFragment(data []byte) {
+	d.scoWireMu.Lock()
+	defer d.scoWireMu.Unlock()
+	d.scoOutputBuffer = append(d.scoOutputBuffer, data...)
+	for len(d.scoOutputBuffer) >= 3 {
+		size := 3 + int(d.scoOutputBuffer[2])
+		if len(d.scoOutputBuffer) < size {
+			break
+		}
+		packet := append([]byte(nil), d.scoOutputBuffer[:size]...)
+		d.scoOutputBuffer = d.scoOutputBuffer[size:]
+		d.hci.HandleSCO(packet)
+	}
+	if len(d.scoOutputBuffer) == 0 {
+		d.scoOutputBuffer = nil
+	}
+}
+
+func (d *virtualUSBDevice) makeSCOFragment(req *submitRequest) ([]byte, []byte) {
+	d.scoWireMu.Lock()
+	defer d.scoWireMu.Unlock()
+	capacity := isoRequestCapacity(req)
+	if capacity == 0 {
+		return make([]byte, int(req.TransferBufferLength)), completedIsoFrameDescriptors(req)
+	}
+	if len(d.scoInputRemainder) == 0 {
+		packet := d.popQueue(3)
+		if len(packet) == 0 {
+			d.hci.mu.Lock()
+			testTone := d.hci.scoInputTestTone
+			d.hci.mu.Unlock()
+			if testTone {
+				full := &submitRequest{TransferBufferLength: 63, NumberOfPackets: 1}
+				payload, frames := d.hci.MakeSCOInput(full, nil)
+				actual := binary.BigEndian.Uint32(frames[8:12])
+				d.scoInputRemainder = payload[:actual]
+			}
+		} else {
+			// Record and validate the complete HCI packet once, before distributing
+			// its bytes over successive native service opportunities.
+			full := &submitRequest{TransferBufferLength: uint32(len(packet)), NumberOfPackets: 1}
+			payload, _ := d.hci.MakeSCOInput(full, packet)
+			d.scoInputRemainder = payload
+		}
+	}
+	payload := make([]byte, int(req.TransferBufferLength))
+	desc := make([]byte, int(req.NumberOfPackets)*16)
+	for i, slot := range requestedIsoFrameSlots(req) {
+		n := len(d.scoInputRemainder)
+		if n > slot.length {
+			n = slot.length
+		}
+		copy(payload[slot.offset:slot.offset+n], d.scoInputRemainder[:n])
+		d.scoInputRemainder = d.scoInputRemainder[n:]
+		binary.BigEndian.PutUint32(desc[i*16:], uint32(slot.offset))
+		binary.BigEndian.PutUint32(desc[i*16+4:], uint32(slot.length))
+		binary.BigEndian.PutUint32(desc[i*16+8:], uint32(n))
+	}
+	return payload, desc
 }
 
 // enqueueHCI selects the active USB endpoint while holding the same lock used
@@ -602,11 +684,26 @@ func (d *virtualUSBDevice) enqueueLocked(ep uint32, packet []byte) {
 	// audio after it resumes. Retain only the newest 30 ms of SCO packets.
 	isSCO := (ep == 3 && !d.bulkSerialized) ||
 		(ep == 2 && d.bulkSerialized && len(packet) > 0 && packet[0] == 0x03)
-	if isSCO && len(d.queues[ep]) >= maxQueuedSCOPackets {
-		d.queues[ep] = d.queues[ep][1:]
-		d.audioQueueDrops++
-		if d.verbose && d.audioQueueDrops%100 == 1 {
-			log.Printf("SCO audio queue dropping stale packets: dropped=%d retained=%d", d.audioQueueDrops, len(d.queues[ep]))
+	// Bulk serialization shares endpoint 2 with ACL and event packets.
+	// Only evict SCO packets, preserving control traffic and its ordering.
+	if isSCO {
+		queue := d.queues[ep]
+		count, oldest := 0, -1
+		for i, queued := range queue {
+			if ep == 3 && !d.bulkSerialized || len(queued) > 0 && queued[0] == 0x03 {
+				if oldest < 0 {
+					oldest = i
+				}
+				count++
+			}
+		}
+		if count >= maxQueuedSCOPackets && oldest >= 0 {
+			copy(queue[oldest:], queue[oldest+1:])
+			d.queues[ep] = queue[:len(queue)-1]
+			d.audioQueueDrops++
+			if d.verbose && d.audioQueueDrops%100 == 1 {
+				log.Printf("SCO audio queue dropping stale packets: dropped=%d retained=%d", d.audioQueueDrops, len(d.queues[ep]))
+			}
 		}
 	}
 	d.queues[ep] = append(d.queues[ep], cp)
@@ -902,6 +999,14 @@ func (s *usbSession) handleControl(req *submitRequest) error {
 			if iface == 1 && s.device.bulkSerialized && alt != 0 {
 				invalid = true
 			}
+			// In the experimental no-isochronous SCO profile macOS briefly
+			// selects the active alternate, creates endpoint 0x03, then tries to
+			// tear it down immediately. Keep the alternate alive while the HCI
+			// synchronous link is active so the bulk endpoint can receive its
+			// first transfer. The normal isochronous profile is unchanged.
+			if iface == 1 && alt == 0 && s.device.spoofSCOAsBulk && oldAlt != 0 && s.device.hci.HasActiveSCO() {
+				invalid = true
+			}
 			if invalid {
 				status = -32
 			} else {
@@ -916,6 +1021,9 @@ func (s *usbSession) handleControl(req *submitRequest) error {
 				log.Printf("USB SET_INTERFACE seq=%d interface=%d oldAlt=%d requestedAlt=%d status=%d bulkSerialized=%t", req.Basic.SeqNum, iface, oldAlt, alt, status, s.device.isBulkSerialized())
 			}
 			if status == 0 && iface == 1 {
+				if oldAlt != alt {
+					s.device.resetSCOWire()
+				}
 				s.device.hci.SetSCOAlt(alt)
 			}
 		case br == 0x0A && in && recipient == 1: // GET_INTERFACE
@@ -1140,7 +1248,7 @@ func (s *usbSession) handleSubmit(req *submitRequest) error {
 			s.device.hci.HandleACL(req.Payload)
 		case 3:
 			if req.NumberOfPackets > 0 && !s.device.isBulkSerialized() {
-				s.device.hci.HandleSCO(gatherIsoFrameData(req))
+				s.device.receiveSCOFragment(gatherIsoFrameData(req))
 				return s.submitReply(req, 0, nil, completedIsoFrameDescriptors(req), req.NumberOfPackets)
 			}
 			if s.verbose {
@@ -1156,12 +1264,7 @@ func (s *usbSession) handleSubmit(req *submitRequest) error {
 	}
 
 	if ep == 3 && req.NumberOfPackets > 0 && !s.device.isBulkSerialized() {
-		packet := s.device.popQueue(3)
-		if len(packet) > isoRequestCapacity(req) {
-			s.device.pushQueueFront(3, packet)
-			packet = nil
-		}
-		payload, desc := s.device.hci.MakeSCOInput(req, packet)
+		payload, desc := s.device.makeSCOFragment(req)
 		return s.submitReply(req, 0, payload, desc, req.NumberOfPackets)
 	}
 	if packet := s.device.popQueue(ep); packet != nil {

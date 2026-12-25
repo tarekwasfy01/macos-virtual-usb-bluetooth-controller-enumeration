@@ -1,0 +1,497 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-08",
+  "device": {
+    "vendor_id": "0x8087",
+    "product_id": "0x0032",
+    "model": "iMac20,1 built-in Intel Bluetooth controller"
+  },
+  "evidence": {
+    "source_file": "/Users/tarek/Desktop/builtin-hci-20261208-002341-unified.log",
+    "source_kind": "bluetoothd unified log during controller reclaim; not a complete raw HCI trace",
+    "capture_note": "PacketLogger did not provide the full startup exchange. Preserve that limitation when reusing these values.",
+    "physical_controller_reclaimed": true,
+    "bluetoothd_reclaim_marker": "BTDeviceOpen at 00:24:08.096"
+  },
+  "observed_adapter_metadata": {
+    "address": "FC:B3:AA:C2:EC:63",
+    "firmware_version": "v13719 c13719",
+    "chipset_label": "THIRD_PARTY_DONGLE",
+    "transport": "USB",
+    "source_file": ".mac-toolchain/debug-results/complete-trace-configured/bluetooth-profiler.txt",
+    "evidence_kind": "system_profiler metadata, not raw HCI Read BD_ADDR or version response",
+    "emulator_use": "Intel test profile reports the address bytes in little-endian HCI order for identity-clone experiments; firmware version is metadata only and is not synthesized as an HCI response"
+  },
+  "later_capture_runs": [
+    {
+      "captured_at": "2026-12-11T19:50:33+01:00",
+      "source_prefix": "/Users/tarek/Desktop/builtin-hci-20261211-195029",
+      "source_kind": "PacketLogger session notes plus persisted unified logs and USB/IORegistry snapshots",
+      "packetlogger_hci_command_count": 0,
+      "packetlogger_hci_event_count": 0,
+      "packetlogger_acl_or_sco_count": 0,
+      "physical_lifecycle": [
+        "capture helper reset the internal USB device",
+        "bluetoothd BTDeviceRemoved, BTDeviceDestroy, and BTDeviceClose; log enumerated control, interrupt, bulk, and isoch pipe closure",
+        "device re-enumerated at 12 Mbps and IntelBluetoothFirmware selected configuration 1",
+        "bluetoothd DeviceFoundCB, RegisterBTDevice, and BTDeviceCreate were logged",
+        "no later BTDeviceOpen or USB HCI initialization was observed before capture ended",
+        "bluetoothd PID remained unchanged and device reclamation was not observed"
+      ],
+      "limitations": [
+        "no HCI wire responses were captured; this run contributes no new command/response bytes",
+        "absence of BTDeviceOpen in this bounded window does not identify why the transport was not reopened",
+        "reset/capture operation itself changes USB ownership and timing"
+      ]
+    },
+    {
+      "captured_at": "2026-12-11T22:11:04+01:00",
+      "source_prefix": "/Users/tarek/Desktop/builtin-hci-20261211-221059",
+      "source_kind": "PacketLogger conversion plus unified logs and USB/IORegistry snapshots",
+      "packetlogger_hci_command_count": 0,
+      "packetlogger_hci_event_count": 0,
+      "packetlogger_acl_or_sco_count": 0,
+      "physical_lifecycle": [
+        "before capture, USB location 0x14C00000 was configured and exclusively owned by bluetoothd",
+        "capture caused BTDeviceRemoved, BTDeviceDestroy, and BTDeviceClose; USB ownership was released",
+        "after release, the device re-enumerated at 12 Mbps and IntelBluetoothFirmware selected configuration 1",
+        "bluetoothd then logged DeviceFoundCB, RegisterBTDevice, and BTDeviceCreate, but no BTDeviceOpen or USB HCI initialization",
+        "the recovered snapshot still showed the device present and configured but without an exclusive owner",
+        "PacketLogger reconnected and logged Starting Live Logging, then disconnected when the capture script stopped it"
+      ],
+      "interpretation": "The failure is at controller reopen/selection before HCI commands; this run does not show a rejected HCI response.",
+      "limitations": [
+        "the 2464-byte conversion contains 16 Note records and zero HCI packets",
+        "PacketLogger being live does not imply the controller emitted or exposed HCI traffic",
+        "the bounded automatic-reclaim window ended without bluetoothd ownership"
+      ]
+    },
+    {
+      "captured_at": "2026-12-11T22:20:26+01:00",
+      "source_prefix": "/Users/tarek/Desktop/builtin-hci-20261211-222023",
+      "source_kind": "PacketLogger live text plus persisted unified logs and USB/IORegistry snapshots",
+      "packetlogger_hci_command_count": 0,
+      "packetlogger_hci_event_count": 0,
+      "packetlogger_acl_or_sco_count": 0,
+      "physical_controller_reclaimed": true,
+      "bluetoothd_open_marker_count": 1,
+      "recovered_usb_location_id": "0x14C00000",
+      "recovered_usb_exclusive_owner": "bluetoothd",
+      "logged_hci_command_path_errors": [
+        {
+          "opcode": "0x2039",
+          "name": "LE Set Extended Advertising Enable",
+          "status": 1205
+        },
+        {
+          "opcode": "0x2036",
+          "name": "LE Set Extended Advertising Parameters",
+          "status": 1205
+        }
+      ],
+      "interpretation": "bluetoothd reopened the physical internal USB controller after daemon restart and attempted HCI commands; the log records status 1205 failures, but no raw command/response packet bytes were decoded.",
+      "limitations": [
+        "the live PacketLogger text contains diagnostic errors and notes but zero decoded HCI packet records",
+        "no raw HCI response values can be inferred from status 1205",
+        "this run does not show bluetoothd opening or selecting the virtual UserHCI device",
+        "HCIFileTraces was disabled in this run; the capture script has now been changed to enable and collect .pklg files"
+      ]
+    }
+  ],
+  "verified_controller_values": {
+    "read_local_supported_commands_0x1002": {
+      "bytes_hex": "BFFFFB03CCFF0FFFBFFFFC1FF20FE8FE3FF78FFF1C00040061F7FFFF7FB80000FEFFFFFFFFE3800700E81FF8FFFF030000000000000000000000000000000000",
+      "length_bytes": 64,
+      "evidence_kind": "logged by bluetoothd",
+      "response_implemented_in": "src/hci.go"
+    },
+    "read_local_extended_features_page_2_0x1004": {
+      "max_page_number": 2,
+      "page_number": 2,
+      "features_hex": "200B000000000000",
+      "length_bytes": 8,
+      "evidence_kind": "logged by bluetoothd",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_local_supported_features_0x2003": {
+      "features_hex": "FF590138AE000000",
+      "length_bytes": 8,
+      "evidence_kind": "logged by bluetoothd",
+      "response_implemented_in": "src/hci.go"
+    },
+    "read_local_version_information_0x1001": {
+      "return_parameters_hex": "00 0C 97 35 0C 02 00 97 35",
+      "decoded": {
+        "status": "success",
+        "hci_version": "0x0C",
+        "hci_revision": "0x3597",
+        "lmp_version": "0x0C",
+        "manufacturer": "0x0002 (Intel)",
+        "lmp_subversion": "0x3597"
+      },
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup after internal USB reclaim",
+      "response_implemented_in": "src/hci.go"
+    },
+    "read_local_supported_features_0x1003": {
+      "features_hex": "BF FE 0F FE DB FF 7B 87",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "read_buffer_size_0x1005": {
+      "return_parameters_hex": "00 FD 03 60 04 00 06 00",
+      "decoded": {
+        "status": "success",
+        "acl_data_packet_length": 1021,
+        "synchronous_data_packet_length": 1120,
+        "total_num_acl_packets": 6,
+        "total_num_synchronous_packets": 0
+      },
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_filter_accept_list_size_0x200F": {
+      "return_parameters_hex": "00 40",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_supported_states_0x201C": {
+      "states_hex": "FF FF FF FF FF 03 00 00",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_maximum_data_length_0x202F": {
+      "return_parameters_hex": "00 FB 00 90 0A FB 00 90 0A",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_maximum_advertising_data_length_0x203A": {
+      "return_parameters_hex": "00 A0 00",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_read_buffer_size_v2_0x2060": {
+      "return_parameters_hex": "00 FB 00 03 F8 00 08",
+      "decoded": {
+        "status": "success",
+        "le_acl_data_packet_length": 251,
+        "total_num_le_acl_packets": 3,
+        "iso_data_packet_length": 248,
+        "total_num_iso_packets": 8
+      },
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_set_extended_advertising_parameters_0x2036": {
+      "return_parameters_hex": "00 07",
+      "decoded": {
+        "status": "success",
+        "selected_tx_power_dbm": 7
+      },
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_set_default_phy_0x2031": {
+      "status": "success",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "le_write_suggested_default_data_length_0x2024": {
+      "status": "success",
+      "evidence_kind": "raw PacketLogger Command Complete from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "intel_vendor_command_0xFD3C": {
+      "event": "Command Status",
+      "status": "0x0C (Command Disallowed)",
+      "evidence_kind": "raw PacketLogger Command Status from bluetoothd startup",
+      "response_implemented_in": "src/hci.go"
+    },
+    "read_bd_addr_0x1009": {
+      "hci_little_endian_address_bytes": "captured bytes correspond to the address already recorded in observed_adapter_metadata; omitted here to avoid duplicating the host identifier",
+      "evidence_kind": "raw PacketLogger Read Device Address Command Complete",
+      "response_implemented_in": "src/hci.go"
+    }
+  },
+  "not_verified_from_physical_controller": [
+    "Read Local Name response (0x0C14); the capture contains Change Local Name but not a read query",
+    "LE Read Buffer Size V1 response (0x2002); the captured controller uses Read Buffer Size V2 (0x2060)",
+    "complete command-credit scheduling and unsolicited-event behavior outside this single startup capture"
+  ],
+  "virtual_transport_probe": {
+    "run_directory": "/Users/tarek/Desktop/VirtualSerialPortCables/.mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-control-explicit-5s.9nfkyga8",
+    "result": "10 of 10 diagnostic HCI command/event checks passed over USB/IP bulk serialization",
+    "hci_reset_source": "IOUSBLib diagnostic probe, not bluetoothd",
+    "bluetoothd_owned_virtual_device": false,
+    "scope": "transport and selected response bytes only; not controller adoption or full Intel emulation",
+    "descriptor_profile_note": "The 10/10 Bulk Serialization probe selects a test-only interface-0 alternate setting absent from the physical capture. Runtime now derives this test descriptor by inserting only that alternate into the exact captured 200-byte configuration; the default reference profile remains byte-for-byte captured.",
+    "transport_paths_proven": {
+      "control_pipe_hci_reset": {
+        "source": ".mac-toolchain/debug-results/run-20261204T232445Z/hci-transport.json",
+        "result": "IOUSBHostInterface CopyPipe succeeded for interrupt IN 0x81 and bulk endpoints 0x82/0x02; HCI Reset accepted on EP0 and event returned on interrupt IN",
+        "command_hex": "03 0C 00",
+        "command_complete_hex": "0E 04 01 03 0C 00",
+        "acl_bulk_roundtrip": "accepted by diagnostic probe"
+      },
+      "bulk_serialization_initialization_matrix": {
+        "source": ".mac-toolchain/bluetooth-adoption-matrix/intel-reference-descriptors-generic-id-control-explicit-5s.9nfkyga8/virtual-configured.iousblib-bulk-serialization.txt",
+        "interface": "0 alt 1, Bulk Serialization, test USB identity CAFE:4011 with the captured Intel interface layout",
+        "result": "10/10 command/event roundtrips passed through the IOUSBLib diagnostic client",
+        "bluetoothd_attribution": false,
+        "cases": [
+          {
+            "name": "Reset",
+            "opcode": "0x0C03",
+            "event_hex": "04 0E 04 01 03 0C 00"
+          },
+          {
+            "name": "Read Local Version",
+            "opcode": "0x1001",
+            "event_hex": "04 0E 0C 01 01 10 00 0C 00 07 0C 02 00 00 07"
+          },
+          {
+            "name": "Read Local Supported Commands",
+            "opcode": "0x1002",
+            "event_hex": "04 0E 44 01 02 10 00 BF FF FB 03 CC FF 0F FF BF FF FC 1F F2 0F E8 FE 3F F7 8F FF 1C 00 04 00 61 F7 FF FF 7F B8 00 00 FE FF FF FF FF E3 80 07 00 E8 1F F8 FF FF 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+          },
+          {
+            "name": "Read Local Features",
+            "opcode": "0x1003",
+            "event_hex": "04 0E 0C 01 03 10 00 FF FF 8F FE DB FF 7B 87"
+          },
+          {
+            "name": "Read Buffer Size",
+            "opcode": "0x1005",
+            "event_hex": "04 0E 0B 01 05 10 00 FD 03 40 10 00 08 00"
+          },
+          {
+            "name": "Read BD_ADDR",
+            "opcode": "0x1009",
+            "event_hex": "04 0E 0A 01 09 10 00 11 00 BA 00 00 02"
+          },
+          {
+            "name": "Read Local Name",
+            "opcode": "0x0C14",
+            "event_prefix_hex": "04 0E FC 01 14 0C 00",
+            "name_ascii": "Virtual Bluetooth Device Radio A",
+            "remaining_name_bytes": "NUL padded to 248 HCI return-parameter bytes"
+          },
+          {
+            "name": "LE Read Buffer Size",
+            "opcode": "0x2002",
+            "event_hex": "04 0E 07 01 02 20 00 FB 00 08"
+          },
+          {
+            "name": "LE Read Local Features",
+            "opcode": "0x2003",
+            "event_hex": "04 0E 0C 01 03 20 00 FF 59 01 38 AE 00 00 00"
+          },
+          {
+            "name": "Read Extended Features page 0",
+            "opcode": "0x1004",
+            "event_hex": "04 0E 0E 01 04 10 00 00 02 FF FF 8F FE DB FF 7B 87"
+          }
+        ],
+        "provenance_warning": "These are the emulator's bytes returned to the local diagnostic client. They prove USB/IP HCI transport and those selected handlers; they are not captured replies from the built-in physical controller. Several Intel-profile fields remain synthetic."
+      }
+    }
+  },
+  "emulation_gaps": [
+    "the captured supported-command bitmap advertises a wider command set than the current HCIController implements",
+    "the captured LE feature mask includes capabilities whose state machines and data paths are not implemented",
+    "bulk-serialized HCI ISO packet indicator 0x05 is structurally validated and routed to an optional callback; LE ISO/CIS/BIS state and audio data plane are not implemented",
+    "the current Intel Read Version TLV response is synthetic test data",
+    "the startup event-mask values are captured, but behavior for every event type and controller-credit scheduling across all phases remains unverified"
+  ],
+  "implemented_hci_event_mask_contract": {
+    "source": "Bluetooth Core Specification v5.4, Vol 4, Part E, sections 7.3.1, 7.3.69, 7.8.1",
+    "classic_reset_default": "event codes 1 through 45 enabled",
+    "page2_reset_default": "all bits clear",
+    "le_reset_default": "subevent bits 0 through 4 enabled",
+    "command_complete_and_status_masked": false,
+    "le_meta_requires_classic_event_code_0x3e_and_le_subevent_mask": true,
+    "page2_events_use_page2_mask": true,
+    "regression_tests": "src/hci_event_mask_test.go",
+    "captured_startup_masks": {
+      "set_event_mask_0x0C01": "FF FF FF FF FF FF 3F",
+      "set_event_mask_page_two_0x0C63": "00 00 00 02 00 00 00 00",
+      "le_set_event_mask_0x2001": "1F 00 00 00 00 00 00 00",
+      "evidence_kind": "raw PacketLogger commands from the 2026-12-11 internal-controller startup capture"
+    },
+    "capture_status": "The startup event-mask commands are now captured; this remains a startup slice, not an exhaustive event-behavior trace."
+  },
+  "implemented_classic_parameter_state": {
+    "supported_read_after_write_pairs": [
+      "Write/Read Page Scan Activity (0x0C1C/0x0C1B)",
+      "Write/Read Inquiry Scan Activity (0x0C1E/0x0C1D)",
+      "Write/Read Inquiry Scan Type (0x0C43/0x0C42)",
+      "Write/Read Extended Inquiry Response (0x0C52/0x0C51)",
+      "Write/Read Current IAC LAP (0x0C3A/0x0C39; one supported IAC, over-capacity inputs truncated per Core spec)",
+      "Write/Read Connection Accept Timeout (0x0C16/0x0C15)",
+      "Write/Read Page Timeout (0x0C18/0x0C17)"
+    ],
+    "invalid_values": "Parameter-specific invalid values return Invalid HCI Command Parameters (0x12) without mutating state; a syntactically valid IAC list above supported capacity is truncated and succeeds per Core spec",
+    "reset_behavior": "Restores documented page/inquiry scan defaults and clears Extended Inquiry Response data",
+    "regression_tests": "src/hci_controller_state_test.go",
+    "inquiry_scan_type_reset_default": "0 (Standard Scan; Bluetooth Core Specification v5.4)",
+    "current_iac_contract": {
+      "default": "GIAC 0x9E8B33",
+      "supported_count": 1,
+      "write_count_range": "1..0x40",
+      "lap_range": "0x9E8B00..0x9E8B3F",
+      "over_capacity_behavior": "Store first supported IAC and return Success",
+      "spec": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html"
+    },
+    "timeout_defaults_after_reset": {
+      "connection_accept_timeout_slots": "0x1FA0 (Core default; 5.06 s)",
+      "page_timeout_slots": "0x2000 (Core default; 5.12 s)",
+      "parameter_validation": "Full legal ranges: Connection Accept Timeout 0x0001..0xB540; Page Timeout 0x0001..0xFFFF. This profile supports the mandatory ranges 0x00A0..0xB540 and 0x0016..0xFFFF; legal but unsupported lower values return 0x11, out-of-range values return 0x12."
+    },
+    "timeout_spec": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html",
+    "host_flow_control_commands": {
+      "set_controller_to_host_flow_control": "0x0C31: values 0..3, disallowed while connections exist",
+      "host_buffer_size": "0x0C33: validates/stores ACL and synchronous lengths and packet counts",
+      "host_number_of_completed_packets": "0x0C35: validates variable handle/count tuples; no event on success, Command Complete error for malformed handles/lengths",
+      "reset": "Restores flow control off and clears host buffer values",
+      "regression_tests": "TestHostFlowControlBufferAndCompletedPacketCommands in src/hci_controller_state_test.go",
+      "spec": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html"
+    },
+    "connection_timeout_commands": {
+      "read_write_link_supervision_timeout": "0x0C36/0x0C37; per-connection state, default 0x7D00; supports 0 (infinite) and 0x0190..0xFFFF",
+      "unknown_handle": "Returns Unknown Connection Identifier (0x02)",
+      "reset_tests": "TestLinkSupervisionTimeoutIsPerConnection in src/hci_controller_state_test.go",
+      "spec": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html",
+      "automatic_flush_timeout": "0x0C27/0x0C28; per-connection default 0 (infinite); supports 0 and 0x0002..0x07FF; malformed handles and unsupported values return errors",
+      "automatic_flush_test": "TestAutomaticFlushTimeoutIsPerConnection in src/hci_controller_state_test.go"
+    }
+  },
+  "implemented_classic_link_status_commands": {
+    "read_reset_failed_contact_counter": "0x1401/0x1402; per-connection 16-bit state, reset per spec",
+    "read_link_quality": "0x1403; returns per-connection synthetic maximum 0xFF, not measured RF link quality",
+    "read_rssi": "0x1405; per-connection synthetic test value -40 dBm-relative (0xD8), not measured RF signal",
+    "read_afh_channel_map": "0x1406; validates ACL connection and returns the emulator's full 79-channel map; not captured Intel-specific state",
+    "read_clock": "0x1407; 28-bit monotonic emulator clock at 312.5 us per tick; Which_Clock 0 ignores handle and reports accuracy 0, Which_Clock 1 requires a live connection",
+    "invalid_handle_behavior": "Reserved handle bits/range return Invalid HCI Command Parameters (0x12); absent connection returns Unknown Connection Identifier (0x02)",
+    "regression_test": "TestClassicConnectionStatusCommandsValidateAndReturnState in src/hci_controller_state_test.go",
+    "spec": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html"
+  },
+  "unsupported_command_response_policy": {
+    "policy": "Commands that previously returned success without state change or required result data now return Unknown HCI Command (0x01); asynchronous link-policy commands use Command Status",
+    "families": [
+      "classic OOB/codec result commands",
+      "unimplemented BR/EDR link-policy commands",
+      "unimplemented LE commands",
+      "SCO accept without a pending inbound request"
+    ],
+    "regression_test": "TestUnimplementedHCICommandsDoNotReportSuccess in src/hci_controller_state_test.go"
+  },
+  "usb_descriptor_reference": {
+    "source_file": "/Users/tarek/Desktop/builtin-usb-descriptors-20261208-010427.txt",
+    "source_kind": "captured from the built-in controller with the local descriptor probe; cached descriptor bytes, not a live descriptor transfer trace",
+    "device": {
+      "length_bytes": 18,
+      "bytes_hex": "12010102E001014087803200000000000001"
+    },
+    "configuration": {
+      "length_bytes": 200,
+      "bytes_hex": "0902C800020100E0320904000003E00101000705810340000107050202400001070582024000010904010002E001010007050301000001070583010000010904010102E001010007050301090001070583010900010904010202E001010007050301110001070583011100010904010302E001010007050301190001070583011900010904010402E001010007050301210001070583012100010904010502E001010007050301310001070583013100010904010602E0010100070503013F0001070583013F0001"
+    },
+    "bos": {
+      "length_bytes": 12,
+      "bytes_hex": "050F0C00010710020E040000"
+    },
+    "string_indices": "all zero in the device descriptor; no manufacturer/product/serial string descriptors are expected"
+  },
+  "captured_startup_exchange": {
+    "source_prefix": "/Users/tarek/Desktop/builtin-hci-20261211-224448",
+    "source_pklg": "/Users/tarek/Desktop/builtin-hci-20261211-224448-pklg/bluetoothd-hci-latest.pklg",
+    "controller": "physical built-in USB Intel 8087:0032 at IOUSB location 0x14C00000",
+    "bluetoothd_owned_after_capture": true,
+    "bluetoothd_open_marker_count": 1,
+    "packetlogger_counts": {
+      "hci_commands": 88,
+      "hci_events": 91,
+      "acl": 0,
+      "sco": 0,
+      "iso": 0
+    },
+    "event_breakdown": {
+      "command_complete": 90,
+      "command_status": 1
+    },
+    "command_opcodes_observed": [
+      "0x080F",
+      "0x0C01",
+      "0x0C03",
+      "0x0C13",
+      "0x0C16",
+      "0x0C18",
+      "0x0C1C",
+      "0x0C1E",
+      "0x0C24",
+      "0x0C26",
+      "0x0C2A",
+      "0x0C2F",
+      "0x0C31",
+      "0x0C33",
+      "0x0C43",
+      "0x0C45",
+      "0x0C47",
+      "0x0C49",
+      "0x0C52",
+      "0x0C56",
+      "0x0C63",
+      "0x0C6D",
+      "0x0C7A",
+      "0x1001",
+      "0x1002",
+      "0x1003",
+      "0x1004",
+      "0x1005",
+      "0x1009",
+      "0x2001",
+      "0x2003",
+      "0x2005",
+      "0x200F",
+      "0x201C",
+      "0x2024",
+      "0x202F",
+      "0x2031",
+      "0x2035",
+      "0x2036",
+      "0x2037",
+      "0x2039",
+      "0x203A",
+      "0x2041",
+      "0x2042",
+      "0x2060",
+      "0x2074",
+      "0x207D",
+      "0xFD3C"
+    ],
+    "command_complete_credit_counts_observed": {
+      "0x0C03": 2,
+      "0x0C18": 2,
+      "0x0C1C": 2,
+      "0x0C1E": 2,
+      "0x0C43": 2,
+      "0x0C45": 2,
+      "0x0C47": 2,
+      "0x2036": [1, 1, 1, 0, 1, 1, 1, 1, 1, 1],
+      "0x2039": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+      "0x2042": [2, 2, 1]
+    },
+    "response_count_anomalies": {
+      "command_records": 88,
+      "command_complete_and_status_records": 91,
+      "by_opcode": {
+        "0x2001": {"commands": 1, "responses": 2},
+        "0x2035": {"commands": 3, "responses": 6},
+        "0x2039": {"commands": 14, "responses": 13}
+      },
+      "emulator_policy": "Do not replay unmatched duplicate or missing events from this single capture; keep one response per command until independently confirmed."
+    },
+    "command_status_opcode_0xFD3C": "status 0x0C; intentionally rejected by the captured controller",
+    "interpretation": "This is a genuine bluetoothd-owned HCI startup exchange on the physical controller after reattach. It contains no ACL/audio traffic and does not prove that bluetoothd selected the virtual UserHCI device.",
+    "limitation": "One startup capture is not an exhaustive controller behavior trace; dynamic addresses/payloads are deliberately not copied into this reference."
+  }
+}

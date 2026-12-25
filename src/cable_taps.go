@@ -111,6 +111,91 @@ type tapChild struct {
 	input io.WriteCloser
 }
 
+// startCableSpeakerTaps accepts PCM directly from the public CoreAudio
+// playback endpoints. This path does not require a USB or Bluetooth transfer.
+// The helper emits 48 kHz mono signed PCM after its READY line.
+func (s *USBIPServer) startCableSpeakerTaps(helper string, count int) (func(), error) {
+	if count < 1 || count > 32 {
+		return nil, fmt.Errorf("invalid cable count %d", count)
+	}
+	var router *cableRouter
+	for _, device := range s.devices {
+		if device.hci.cableRouter != nil {
+			router = device.hci.cableRouter
+			break
+		}
+	}
+	if router == nil {
+		return nil, fmt.Errorf("cable router unavailable")
+	}
+	var commands []*exec.Cmd
+	var readers sync.WaitGroup
+	var once sync.Once
+	cleanup := func() {
+		once.Do(func() {
+			for _, cmd := range commands {
+				_ = cmd.Process.Signal(os.Interrupt)
+			}
+			for _, cmd := range commands {
+				done := make(chan struct{})
+				go func(cmd *exec.Cmd) { _ = cmd.Wait(); close(done) }(cmd)
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+					_ = cmd.Process.Kill()
+					<-done
+				}
+			}
+			readers.Wait()
+		})
+	}
+	for n := 1; n <= count; n++ {
+		cmd := exec.Command(helper, fmt.Sprint(n))
+		cmd.Stderr = os.Stderr
+		pipe, err := cmd.StdoutPipe()
+		if err != nil {
+			cleanup()
+			return nil, err
+		}
+		if err = cmd.Start(); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("start Cable %d playback helper: %w", n, err)
+		}
+		commands = append(commands, cmd)
+		reader := bufio.NewReader(pipe)
+		ready := make(chan string, 1)
+		go func() { line, _ := reader.ReadString('\n'); ready <- line }()
+		select {
+		case line := <-ready:
+			if line != "READY\n" {
+				cleanup()
+				return nil, fmt.Errorf("Cable %d playback helper failed to initialize", n)
+			}
+		case <-time.After(45 * time.Second):
+			cleanup()
+			return nil, fmt.Errorf("Cable %d playback helper timed out", n)
+		}
+		readers.Add(1)
+		go func(index int, reader io.Reader) {
+			defer readers.Done()
+			buf := make([]byte, 960)
+			for {
+				if _, err := io.ReadFull(reader, buf); err != nil {
+					log.Printf("Cable %d playback tap stopped: %v", index, err)
+					return
+				}
+				samples := make([]int16, 480)
+				for i := range samples {
+					samples[i] = int16(binary.LittleEndian.Uint16(buf[2*i:]))
+				}
+				router.write(index, samples, 48000, 1)
+			}
+		}(n, reader)
+	}
+	log.Printf("Direct CoreAudio playback taps created for %d cable(s)", count)
+	return cleanup, nil
+}
+
 func (s *USBIPServer) startCableTapOutputs(helper string, count int) (func(), error) {
 	if count < 1 || count > 32 {
 		return nil, fmt.Errorf("cable router unavailable")

@@ -1,5 +1,7 @@
 # Architecture
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 The project emulates a USB Bluetooth Host Controller Interface (HCI) device and
 exports it through USB/IP. On macOS, the separately entitled host-side client
 connects the USB/IP device to Apple's UserHCI path. The system Bluetooth stack

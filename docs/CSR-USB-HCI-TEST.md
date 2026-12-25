@@ -1,5 +1,7 @@
 # CSR USB HCI identity probe
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 This is a local discovery experiment for USB VID/PID `0A12:0001`. Its USB
 device and configuration descriptors now follow a published CSR8510 A10
 capture; `Read Local Version Information` reports manufacturer `0x000A` (CSR),

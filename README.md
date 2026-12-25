@@ -58,6 +58,21 @@ by focused tests. See [examples/audio](examples/audio/README.md) for the
 accessory example and [the audio matrix](docs/AUDIO-MATRIX-2026-12-25.md) for
 the measured macOS boundary.
 
+## Working controller on the test Mac
+
+The demonstrated controller is the virtual USB Bluetooth HCI controller using
+the Intel-reference USB/HCI profile. The generic `CAFE:4011` identity reached
+live configuration, HCI initialization and accessory connections on the
+development iMac. Other tested USB identities reused the same reference
+profile and were tested sequentially. They do not represent independent
+complete chipset emulations.
+
+The test host used Bluetooth firmware/fixup components. The host opened the
+virtual device through its internal compatibility path. HFP service-level
+negotiation and SCO handle creation were observed. Live HFP PCM through
+macOS remains unverified. Consult [the findings](docs/FINDINGS.md) for the
+measurements and limitations.
+
 ## Build and checks
 
 Requires Go 1.23.2 or newer. From the repository root:

@@ -1,16 +1,18 @@
 # USB Bluetooth chipset candidates
 
+> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+
 The project treats chipset support, firmware readiness, and macOS controller adoption as separate claims.
 
 ## Candidates to test
 
-| Test identity | Reported target | What the local experiment changes | Limits |
-|---|---|---|---|
-| `0A5C:21E8` | Broadcom BCM20702A1 USB dongle reference | BCM20702 HCI fixture with standard E0/01/01 class/IAD descriptors | Reference descriptor is not a byte-exact capture of every retail device; no RF or firmware emulation. |
-| `0B05:17CB` | ASUS BT-400 / BCM20702 family | VID/PID variation, shared E0/01/01 class/IAD and 21E8 HCI fixture | Does not model ASUS-specific firmware or prove this identity is accepted by stock macOS. |
-| `0A5C:6417` | BCM20702-family combo module reference | VID/PID variation, shared E0/01/01 class/IAD and 21E8 HCI fixture | Real module may need firmware upload and has different strings/interface details. |
-| `0A5C:217D` | BCM2070-family reference reported by BrcmPatchRAM | VID/PID variation, shared E0/01/01 class/IAD and 20702 HCI fixture | **Identity/descriptor experiment**, not a BCM2070 HCI implementation. |
-| `8087:0032` | Test iMac's built-in Intel controller | Used only as a captured USB-descriptor/HCI-response reference | Physical HCI address is never included; the emulator reports a synthetic local address. |
+
+- **Test identity** `0A5C:21E8` · **Reported target** Broadcom BCM20702A1 USB dongle reference · **What the local experiment changes** BCM20702 HCI fixture with standard E0/01/01 class/IAD descriptors · **Limits** Reference descriptor is not a byte-exact capture of every retail device; no RF or firmware emulation.
+- **Test identity** `0B05:17CB` · **Reported target** ASUS BT-400 / BCM20702 family · **What the local experiment changes** VID/PID variation, shared E0/01/01 class/IAD and 21E8 HCI fixture · **Limits** Does not model ASUS-specific firmware or prove this identity is accepted by stock macOS.
+- **Test identity** `0A5C:6417` · **Reported target** BCM20702-family combo module reference · **What the local experiment changes** VID/PID variation, shared E0/01/01 class/IAD and 21E8 HCI fixture · **Limits** Real module may need firmware upload and has different strings/interface details.
+- **Test identity** `0A5C:217D` · **Reported target** BCM2070-family reference reported by BrcmPatchRAM · **What the local experiment changes** VID/PID variation, shared E0/01/01 class/IAD and 20702 HCI fixture · **Limits** **Identity/descriptor experiment**, not a BCM2070 HCI implementation.
+- **Test identity** `8087:0032` · **Reported target** Test iMac's built-in Intel controller · **What the local experiment changes** Used only as a captured USB-descriptor/HCI-response reference · **Limits** Physical HCI address is never included; the emulator reports a synthetic local address.
+
 
 The BrcmPatchRAM project lists many BCM20702 USB products and says it supports BCM20702-based devices, but its macOS instructions describe loading unsigned kernel extensions and firmware. That is evidence about the Hackintosh/community firmware path, not proof that arbitrary external USB dongles are accepted by unmodified stock macOS. Its device table and firmware compatibility notes are in the [upstream README](https://github.com/acidanthera/BrcmPatchRAM) and [macOS-specific README](https://github.com/acidanthera/BrcmPatchRAM/blob/master/README-Mac.md).
 

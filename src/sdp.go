@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"log"
+
+	"github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration/src/sbcdecode"
 )
 
 const (
@@ -107,6 +109,10 @@ func a2dpRecord(a Accessory) sdpRecord {
 
 func hfpRecord(a Accessory) sdpRecord {
 	handle := uint32(0x10000 + a.Index*16 + 2)
+	var features uint16
+	if sbcdecode.MSBCAvailable {
+		features = 1 << 5 // HF SDP Wide Band Speech.
+	}
 	return makeRecord(handle, []sdpAttribute{
 		{0x0000, deUint32(handle)},
 		// The emulator sends HFP AT commands as the remote Hands-Free unit
@@ -121,9 +127,7 @@ func hfpRecord(a Accessory) sdpRecord {
 		{0x0100, deString(a.Name + " Hands-Free")},
 		{0x0101, deString("Virtual HFP Hands-Free Unit")},
 		{0x0102, deString("Tarek Wasfy and AI")},
-		// Keep the advertised feature set conservative. The prototype supports
-		// the mandatory service-level connection and CVSD SCO path.
-		{0x0311, deUint16(0x0000)},
+		{0x0311, deUint16(features)},
 	})
 }
 
