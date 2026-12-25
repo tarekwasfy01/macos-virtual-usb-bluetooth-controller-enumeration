@@ -46,6 +46,14 @@ endpoint/data. A separate localhost USB/IP Bulk Serialization smoke passed 80
 packets / 2,400 samples at 440 Hz in each direction. Therefore the virtual
 controller and HFP/SCO setup work; live host-routed HFP audio remains unproven.
 
+A later Test Audio run in the standalone Bluetooth audio app opened the A2DP
+output and HFP input. The server received 315 A2DP media packets; decoded PCM
+measured about 440.6 Hz at -23.1 dBFS. The host then completed synchronous
+SCO setup, but in the bulk-only run did not select interface 0 alt 1 or send
+bulk SCO packets. The HFP input probe measured digital silence. This confirms
+that the client audio stream triggered SCO setup in that run; the unresolved
+boundary remains host selection of Bulk Serialization.
+
 ### Supporting evidence from earlier live runs
 
 - The host's built-in Intel `8087:0032` controller is a USB device. The
