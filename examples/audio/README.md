@@ -4,7 +4,7 @@ This example shows optional virtual accessories exported by the USB Bluetooth
 controller. It is not required for controller enumeration or HCI operation.
 
 The split cable profile generator lives in
-[`src/audio_profiles.go`](../../src/audio_profiles.go). It creates:
+[`src/config.go`](../../src/config.go). It creates:
 
 - `Cable 1 Input`: an A2DP sink peer, which appears as a macOS audio output.
 - `Cable 1 Output`: an HFP hands-free peer, which appears as a macOS audio

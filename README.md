@@ -8,23 +8,28 @@ controller can expose; audio is an example, not the project's primary goal.
 
 ## Status
 
-**The virtual Bluetooth controller has now attached successfully on the
-development iMac, and emulated Bluetooth audio devices were connected during
-the successful session.** This is the project's key result: the USB/IP device
-was not merely enumerated; macOS's Bluetooth stack used the virtual controller
-and exposed the emulated audio devices. The maintainer reports this result
-from a live run; a sanitized, run-correlated artifact for that latest session
-has not yet been added. Earlier capture-first runs and their more limited
-observations remain in the dated [findings ledger](docs/FINDINGS.md).
+**The virtual Bluetooth controller works in the live development-Mac setup.**
+macOS imports and initializes it through UserHCI; the host exchanges HCI
+commands with it, completes an HFP service-level connection, negotiates CVSD,
+and establishes an HCI SCO handle with the virtual headset. The newest
+run-correlated measurements are in the [December 25 audio matrix](docs/AUDIO-MATRIX-2026-12-25.md).
+These runs used the local development build, which includes changes beyond
+the published source revision.
 
-This result is specific to the tested iMac and configuration. Previous
-development runs used OpenCore Bluetooth components, and the repository does
-not yet establish compatibility with stock macOS, other Mac models, or every
-Bluetooth chipset. “Audio devices connected” refers to successful profile /
-device connection; it is not by itself a claim of verified audible playback
-or microphone capture. See [the findings ledger](docs/FINDINGS.md),
-[the attach model](docs/ATTACH-AND-ENUMERATION.md), and
-[the live test guide](docs/LIVE-TESTING.md) for evidence and limits.
+Audio has two distinct results. The project's USB/IP Bulk Serialization SCO
+path passes a duplex synthetic-tone smoke test (80 packets in each direction,
+2,400 PCM samples measured at 440 Hz per direction). In the live macOS HFP
+test, however, macOS selected legacy interface 1 alternate 2 and immediately
+returned to alternate 0. It did not select the optional interface 0 alternate
+1 Bulk Serialization mode, create SCO USB endpoints, or transfer HFP audio
+samples. So controller attach, HCI, HFP signaling, SCO setup, and the
+application-level bulk audio transport are demonstrated; audible live HFP
+playback and microphone capture through `bluetoothd` are still open.
+
+Earlier live work also connected emulated audio profiles on this host. These
+results apply to the tested iMac and configuration. They do not establish
+stock-macOS or cross-Mac compatibility. See the [findings ledger](docs/FINDINGS.md)
+for evidence and limits.
 
 This is a research/test project, not a signed consumer driver or an App Store
 product. It does not install a DriverKit extension or kernel extension. The
@@ -35,7 +40,9 @@ a matching profile; neither signing credentials nor profiles are included.
 
 ```text
 src/                 USB/IP device, HCI, L2CAP, SDP and accessory logic
-src/audio_profiles.go Optional split A2DP/HFP cable profile generation
+src/config.go         Optional split A2DP/HFP cable profile generation
+src/avdtp.go          A2DP negotiation and media path
+src/sco_audio*.go     HFP/SCO framing, queues, and PCM bridge
 src/sbcdecode/       SBC decoder used by the optional A2DP example
 examples/audio/      Optional audio accessory example and smoke instructions
 tools/               macOS attach, Bluetooth and diagnostic utilities
@@ -45,9 +52,11 @@ LICENSES/            Third-party license texts and attribution
 ```
 
 The `--audio-cable-pairs N` mode explicitly enables separate A2DP-output and
-HFP-input peers. The controller and USB/IP path can be studied independently;
-see [examples/audio](examples/audio/README.md) for the optional accessory
-example.
+HFP-input peers. The controller, HFP control plane, SCO link setup, and
+application-level Bulk Serialization audio path are implemented and covered
+by focused tests. See [examples/audio](examples/audio/README.md) for the
+accessory example and [the audio matrix](docs/AUDIO-MATRIX-2026-12-25.md) for
+the measured macOS boundary.
 
 ## Build and checks
 

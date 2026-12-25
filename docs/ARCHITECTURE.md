@@ -26,8 +26,8 @@ Bluetooth host stack (bluetoothd)
 - `src/l2cap.go`, `src/sdp.go`, `src/rfcomm.go`: Bluetooth profile transport
   and service discovery.
 - `src/hid.go`: optional HID accessories.
-- `src/audio_profiles.go`, `src/avdtp.go`, `src/sco_audio.go`: optional audio
-  accessory/profile example and related diagnostic path.
+- `src/config.go`, `src/avdtp.go`, `src/rfcomm.go`, and `src/sco_audio*.go`:
+  audio peer configuration, A2DP/HFP signaling, SCO transport, and PCM path.
 - `tools/`: macOS-specific attach, capture, and analysis programs.
 
 The system controller and accessory emulation are separate layers. A test may
@@ -37,11 +37,11 @@ connected A2DP/HFP profile does not by itself prove media transfer. The
 
 ## Current validation boundary
 
-The development iMac has demonstrated a live attach of the virtual controller
-and connection of emulated Bluetooth audio devices. The maintainer's latest
-successful session is summarized in the [findings ledger](FINDINGS.md); its
-sanitized run artifacts have not yet been added. Earlier A2DP probes decoded
-SBC media, with output quality varying between runs. Device/profile connection
-does not alone prove audible playback, and the host-recorded HFP/SCO
-microphone path remains a separate test. The successful host used OpenCore
-Bluetooth components, so results must not be generalized to stock macOS.
+The development iMac has demonstrated live virtual-controller initialization,
+HFP service-level signaling, CVSD selection, and SCO link setup. The USB/IP
+Bulk Serialization implementation also passes a two-way synthetic SCO audio
+smoke test. The live macOS HFP run still selects legacy SCO alternate 2 and
+returns to alternate 0 before creating SCO endpoints, so live host playback
+and microphone PCM are not yet verified. See the [December 25 audio matrix](AUDIO-MATRIX-2026-12-25.md)
+and [findings ledger](FINDINGS.md). The host used OpenCore Bluetooth
+components; results do not establish stock-macOS support.

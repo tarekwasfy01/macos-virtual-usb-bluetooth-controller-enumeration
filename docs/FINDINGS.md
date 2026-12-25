@@ -1,4 +1,4 @@
-# Findings (updated 2026-12-19)
+# Findings (updated 2026-12-25)
 
 This is an evidence ledger, not a claim that macOS's private Bluetooth transport implementation is fully understood.
 
@@ -7,10 +7,13 @@ This is an evidence ledger, not a claim that macOS's private Bluetooth transport
 The project is a USB/IP Bluetooth HCI emulator and a collection of local
 macOS diagnostics. Its central experiment is whether the macOS Bluetooth stack
 will open a virtual USB Bluetooth device attached to the UserHCI controller.
-The latest reported result is a **successful live virtual-controller attach
-with emulated Bluetooth audio devices connected** on the development iMac.
-Earlier dated matrix observations below are retained as historical evidence;
-some describe intermediate/failing configurations that preceded this result.
+The latest measured result is a **successful live virtual-controller attach,
+HCI initialization, HFP service-level connection, CVSD negotiation, and SCO
+link setup** on the development iMac. The emulator's separate USB/IP Bulk
+Serialization SCO path passes duplex synthetic audio. The live Mac did not
+select that optional bulk mode and did not transfer HFP audio frames. Earlier
+dated matrix observations below are retained as historical evidence; some
+describe intermediate configurations that preceded the current measured path.
 
 ### Latest successful session (maintainer report, 2026-12-19)
 
@@ -23,13 +26,25 @@ USB/IP trace have not yet been added to the public repository, so this entry
 is identified as a maintainer-reported result rather than a fully
 artifact-reproducible matrix case.
 
-The report establishes connected audio devices/profiles, not necessarily
-audible playback or microphone capture. Those require media-level evidence
-(for example AVDTP Start plus non-silent decoded PCM, and separately received
-SCO/eSCO microphone samples). It also does not establish stock-macOS support,
-cross-Mac compatibility, simultaneous controller operation, or App Store
-distribution. Add only sanitized, run-correlated artifacts when available;
-never publish raw keys, addresses, credentials, or host-identifying logs.
+The maintainer's earlier report establishes connected audio devices/profiles,
+not necessarily audible playback or microphone capture. The December 25
+run-correlated measurements now establish the live HFP/SCO control path but
+show the macOS transport switching back before SCO endpoint creation. The
+separate duplex bulk smoke establishes the software audio path without
+establishing live `bluetoothd` audio. These results do not establish
+stock-macOS support, cross-Mac compatibility, simultaneous controller
+operation, or App Store distribution. Raw host traces remain local.
+
+### December 25 measured update
+
+See [AUDIO-MATRIX-2026-12-25.md](AUDIO-MATRIX-2026-12-25.md) for run IDs and
+details. In brief: macOS imported and initialized the controller, completed
+HFP signaling and CVSD negotiation, and established SCO handle `0x0042`.
+Advertising Bulk Serialization and omitting idle SCO descriptors did not
+change the host behavior: it chose interface 1 alt 2 then alt 0, with no SCO
+endpoint/data. A separate localhost USB/IP Bulk Serialization smoke passed 80
+packets / 2,400 samples at 440 Hz in each direction. Therefore the virtual
+controller and HFP/SCO setup work; live host-routed HFP audio remains unproven.
 
 ### Supporting evidence from earlier live runs
 
@@ -82,13 +97,13 @@ never publish raw keys, addresses, credentials, or host-identifying logs.
   output, but the test gate skipped `afplay`; no AVDTP Start or media packets
   were produced. The probe now has a System Profiler fallback gate, but that
   change still needs a new live run.
-- HFP discovery or CoreAudio input publication does not prove microphone
-  capture. Host-recorded microphone PCM over SCO/eSCO has not been verified
-  end to end.
-- The earlier USB-audio experiments did not establish a working isochronous
-  audio pipe through UserHCI. The Bluetooth route avoids making that an
-  assumption for the controller-attach experiment; it does not prove all SCO
-  transport variants work.
+- Live macOS microphone PCM over the virtual HFP/SCO link is not verified.
+  The host did not create a SCO endpoint or submit audio transfers in the
+  December 25 run.
+- Bulk Serialization is implemented and its USB/IP SCO PCM path passed a
+  local duplex smoke test. macOS did not select the optional bulk mode in the
+  live attach, so that pass does not yet bridge Core Audio through
+  `bluetoothd`.
 - A `BTDeviceOpen`, HCI Reset, successful emulator self-test, or descriptor
   enumeration alone is not proof of persistent controller adoption. Keep
   USB enumeration, daemon ownership, HCI exchange, stack initialization,
