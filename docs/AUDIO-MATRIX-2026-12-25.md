@@ -149,6 +149,23 @@ not select it, so the remaining boundary is host transport selection/native
 endpoint setup, not the emulator's application-level bulk PCM loop. See the
 [Bluetooth Core 7.0 HCI-USB specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core_v7.0/out/en/host-controller-interface/usbtransport-layer-hci-usb--specification.html).
 
+## Later GUI Test Audio probe, 11:03–11:05
+
+A later run from the standalone Bluetooth audio app explicitly opened the
+A2DP output and HFP input. The USB/IP server received 315 A2DP media packets;
+the decoded PCM file measured approximately 440.6 Hz at -23.1 dBFS. At
+11:05:12 the host issued HCI synchronous setup and the virtual controller
+reported SCO connection complete. In this bulk-only run, the trace contained
+no `SET_INTERFACE(interface=0, alt=1)` and no bulk SCO packets. The HFP input
+probe measured digital silence (`peak=0`, `rms_dbfs=-160`, 216,864 samples).
+
+This run establishes that opening the audio devices triggered HCI SCO setup;
+it rules out a missing client audio-stream trigger for this attempt. It does
+not establish live HFP audio. The first unobserved boundary is still macOS's
+selection of the optional USB Bulk Serialization alternate. Earlier legacy
+mode runs that selected interface 1 alt 2 and reset to alt 0 are separate
+observations and should not be conflated with this bulk-only run.
+
 The complete Go suite passed after these runs. Host-specific traces remain in
 the ignored `.mac-toolchain/` directory; only the run identifiers and
 measurements above are intended for public reporting.
