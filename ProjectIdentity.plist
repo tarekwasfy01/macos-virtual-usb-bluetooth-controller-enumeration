@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BundleIdentifier</key>
+	<string>com.tarekwasfy.virtualaudiocables.bluetooth</string>
+	<key>ProjectName</key>
+	<string>Virtual Audio Cables via Bluetooth</string>
+	<key>References</key>
+	<dict>
+		<key>MacUSBIP</key>
+		<string>https://github.com/tarekwasfy01/MacUSBIP</string>
+		<key>VirtualBluetoothController</key>
+		<string>https://github.com/tarekwasfy01/Virtual-Bluetooth-Audio-Cables/tree/main/macos-virtual-usb-bluetooth-controller-enumeration</string>
+		<key>ZeroDriverVirtualAudioCable</key>
+		<string>https://github.com/tarekwasfy01/Zero-Driver-Virtual-Audio-Cable-for-Mac</string>
+	</dict>
+	<key>RepositoryName</key>
+	<string>Virtual-Audio-Cables-via-Bluetooth</string>
+</dict>
+</plist>

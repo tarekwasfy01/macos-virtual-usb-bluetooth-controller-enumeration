@@ -1,0 +1,17 @@
+[
+  {
+    "name": "low-speed-interrupt",
+    "speed": 1,
+    "configurationHex": "0902190001010080320904000001030101000705810308000a"
+  },
+  {
+    "name": "two-generic-interfaces",
+    "speed": 2,
+    "configurationHex": "0902290002010080320904000001ff0000000705810310000a0904010001ff00000007050202400000"
+  },
+  {
+    "name": "alternate-setting-reference",
+    "speed": 3,
+    "configurationHex": "0902220001010080320904000000ff0000000904000101ff00000007058102000200"
+  }
+]

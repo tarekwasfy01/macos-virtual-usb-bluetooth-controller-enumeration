@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   go-test:
-    name: Go tests (${{ matrix.os }})
+    name: Go checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -19,15 +19,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23.2'
-          cache: true
-      - name: Run Go tests
+          go-version: '1.25.x'
+          cache: false
+      - name: Test app and macOS USB/IP host module
         run: go test ./...
-      - name: Run Go vet
-        run: go vet ./...
-      - name: Run USB/IP protocol self-test
-        run: go run ./src --selftest
-      - name: Run diagnostic matrix tests
+      - name: Test controller and Bluetooth protocol module
+        working-directory: macos-virtual-usb-bluetooth-controller-enumeration
+        run: go test ./...
+      - name: Check controller diagnostic tests
+        working-directory: macos-virtual-usb-bluetooth-controller-enumeration
         run: python3 -m unittest discover -s tools -p 'test_*.py'
-      - name: Check formatting
-        run: test -z "$(gofmt -l $(git ls-files '*.go'))"

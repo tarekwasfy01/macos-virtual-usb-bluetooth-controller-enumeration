@@ -1,3 +1,3 @@
-module github.com/tarekwasfy01/macos-virtual-usb-bluetooth-controller-enumeration
+module bluetoothaudiocables
 
-go 1.23.2
+go 1.25

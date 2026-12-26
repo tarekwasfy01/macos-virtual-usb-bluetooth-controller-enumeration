@@ -1,49 +1,46 @@
-# Architecture
+# App and controller flow
 
-> Current status — The virtual USB Bluetooth controller has initialized with macOS on the tested development Mac. Profile connections and HFP/SCO control setup have been observed. Live HFP PCM through bluetoothd remains unverified. Historical experiments below may describe earlier failures. See [current findings](FINDINGS.md).
+## Attach and enumeration
 
-The project emulates a USB Bluetooth Host Controller Interface (HCI) device and
-exports it through USB/IP. On macOS, the separately entitled host-side client
-connects the USB/IP device to Apple's UserHCI path. The system Bluetooth stack
-then communicates with the emulated controller using USB endpoints and HCI
-commands/events.
+The macOS GUI starts the local controller service and host bridge. The host
+imports the emulated USB Bluetooth controller over USB/IP, then presents its
+USB descriptors and HCI endpoints to macOS. The native Bluetooth stack owns
+the radio session, pairing UI, and profile selection. The emulator supplies
+the controller-side HCI responses and virtual Bluetooth peer profiles.
 
-```text
-Bluetooth host stack (bluetoothd)
-              │ HCI commands/events
-       macOS USB host stack
-              │ virtual USB device
-       USB/IP host client
-              │ TCP / USB/IP
-       Go USB/IP Bluetooth emulator
-              │
-       optional virtual peers
-```
+The original controller implementation and its diagnostic scripts live under
+[`../macos-virtual-usb-bluetooth-controller-enumeration/`](../macos-virtual-usb-bluetooth-controller-enumeration/).
+The app's native host bridge and GUI sources remain at the repository root.
 
-## Code areas
+## Verified speaker path
 
-- `src/usb.go`, `src/usbip.go`: USB descriptors, endpoint handling, and USB/IP
-  protocol.
-- `src/hci*.go`: controller state, HCI commands/events, and link management.
-- `src/l2cap.go`, `src/sdp.go`, `src/rfcomm.go`: Bluetooth profile transport
-  and service discovery.
-- `src/hid.go`: optional HID accessories.
-- `src/config.go`, `src/avdtp.go`, `src/rfcomm.go`, and `src/sco_audio*.go`:
-  audio peer configuration, A2DP/HFP signaling, SCO transport, and PCM path.
-- `tools/`: macOS-specific attach, capture, and analysis programs.
+1. macOS attaches to the enumerated virtual USB Bluetooth controller.
+2. The GUI connects the emulated A2DP speaker peer.
+3. macOS encodes the selected audio output as A2DP media.
+4. The peer receives the media packets and decodes SBC into PCM.
 
-The system controller and accessory emulation are separate layers. A test may
-prove USB enumeration or `BTDeviceOpen` without proving a paired peer, and a
-connected A2DP/HFP profile does not by itself prove media transfer. The
-[findings ledger](FINDINGS.md) labels each observation and its limits.
+One live Test Audio run captured 315 A2DP media packets. Decoded PCM measured
+about 440.6 Hz at −23.1 dBFS. This is the current verified audio result for
+the development Mac. It does not establish a stable cable on other hardware.
 
-## Current validation boundary
+## HFP boundary
 
-The development iMac has demonstrated live virtual-controller initialization,
-HFP service-level signaling, CVSD selection, and SCO link setup. The USB/IP
-Bulk Serialization implementation also passes a two-way synthetic SCO audio
-smoke test. The live macOS HFP run still selects legacy SCO alternate 2 and
-returns to alternate 0 before creating SCO endpoints, so live host playback
-and microphone PCM are not yet verified. See the [December 25 audio matrix](AUDIO-MATRIX-2026-12-25.md)
-and [findings ledger](FINDINGS.md). The host used OpenCore Bluetooth
-components; results do not establish stock-macOS support.
+HFP service negotiation and synchronous link setup have been observed. In the
+latest isolated microphone probe, the captured input remained digital silence
+and macOS submitted no USB/IP reads to the emulated SCO endpoint. HFP
+microphone audio therefore remains unverified and is not included in the
+speaker experiment's feature claim. Detailed observations are in
+[`HFP-TRANSPORT-STATUS.md`](HFP-TRANSPORT-STATUS.md).
+
+The test package does not embed an AudioDriverKit extension. Bluetooth
+signaling and HFP/SCO transport are handled by the virtual Bluetooth
+controller path; an audio device driver does not create missing SCO USB
+transfers.
+
+## Session diagnostics
+
+Runtime logs are written below
+`~/Library/Caches/BluetoothCableSessions/<UUID>/`. They include controller
+startup, USB/IP requests, HCI commands and events, profile negotiation, and
+the audio probe result. A connected state or visible Core Audio device is not
+counted as proof of audio; the probe must receive measurable samples.

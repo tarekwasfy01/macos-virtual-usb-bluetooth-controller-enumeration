@@ -1,0 +1,27 @@
+[
+  {
+    "name": "fs-bulk",
+    "speed": 2,
+    "endpointHex": "07050102400000"
+  },
+  {
+    "name": "hs-bulk",
+    "speed": 3,
+    "endpointHex": "07050102000200"
+  },
+  {
+    "name": "hs-interrupt",
+    "speed": 3,
+    "endpointHex": "07058303000404"
+  },
+  {
+    "name": "hs-interrupt-three",
+    "speed": 3,
+    "endpointHex": "07058303001401"
+  },
+  {
+    "name": "ss-bulk-reference",
+    "speed": 5,
+    "endpointHex": "07050102000400"
+  }
+]
